@@ -41,6 +41,9 @@ FEE_RATE = 0.07                  # check Kalshi's current fee schedule
 SCORE_FROM = "2026-12-16"        # first scored day
 SAFE_CHANCE = 0.85               # safe picks: our odds must be at least this
 SAFE_PRICE = (0.80, 0.90, 0.97)  # safe from 80 to 90 cents, mini safe from 90 to 97 cents
+# Kalshi bets on the temperature at the top of the next hour, in these cities. Each has one open hour at a time.
+HOURLY_BETS = {"New York": "KXTEMPNYCHS", "Chicago": "KXTEMPCHIHS", "Miami": "KXTEMPMIAH", "Los Angeles": "KXTEMPLAXHS"}
+BETS_NEED = (7, 100)             # days and hours of hourly bets to compare before they may change anything
 LEARN_DAYS = 14                  # full days of real temperatures before a city corrects itself
 PAST_DAYS = 55                   # how many finished nights to learn from (Kalshi keeps about two months)
 ENOUGH_DAYS = 30                 # fewer graded days than this is marked "too early"
@@ -571,9 +574,87 @@ def remember(today, hours):
     return book
 
 
-def live(rows, book, hours):
-    """Update one city's odds with the real temperatures so far. This never changes the call."""
-    city, day = rows[0]["city"], rows[0]["date"]
+BETS = {}           # city: (degrees the hourly bettors run warm for our station, how much to listen, days, hours), filled by learn_bets
+
+
+def bettors_temp(markets):
+    """The temperature hourly bettors expect, read off the whole ladder of "above X" prices. None if it is too thin."""
+    steps = []
+    for m in markets:
+        bid, ask = price(m, "yes_bid"), price(m, "yes_ask")
+        if m.get("strike_type") != "greater" or m.get("floor_strike") is None or bid is None or ask is None:
+            continue
+        if ask - bid > 0.25:              # nobody is really trading this step
+            continue
+        p = (bid + ask) / 2
+        steps.append((float(m["floor_strike"]), 0.0 if p <= 0.03 else 1.0 if p >= 0.97 else p))
+    steps.sort()
+    if len(steps) < 4 or steps[0][1] < 0.9 or steps[-1][1] > 0.1 or any(b[0] - a[0] > 3 for a, b in zip(steps, steps[1:])):
+        return None
+    return round(steps[0][0] + sum((b[0] - a[0]) * (a[1] + b[1]) / 2 for a, b in zip(steps, steps[1:])), 1)
+
+
+def hourly_bets(today, book, hours):
+    """Save what hourly bettors expect for the next hour, next to what we expected for it at that moment."""
+    days = {r["city"]: r["date"] for r in today}
+    for city, series in HOURLY_BETS.items():
+        if city not in days:
+            continue
+        try:
+            zone, groups = timezone(timedelta(hours=CITIES[city][2])), {}
+            for m in get(f"{KALSHI}/markets?series_ticker={series}&status=open&limit=200").get("markets", []):
+                groups.setdefault(m["close_time"], []).append(m)
+            for when, markets in groups.items():
+                t = datetime.fromisoformat(when.replace("Z", "+00:00")).astimezone(zone)
+                temp, sky = bettors_temp(markets), outlook(city, days[city], book, hours)
+                if t.date().isoformat() != days[city] or temp is None or not sky or t.hour not in sky["ahead"]:
+                    continue
+                for src, x in (("bets", temp), ("guess", round(sky["ahead"][t.hour], 1))):
+                    book.setdefault((days[city], city, src), dict(high=None, hours=[None] * 24))["hours"][t.hour] = x
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            print(f"  {city}: no hourly bets ({err})")
+    save_hours(book)
+    return book
+
+
+def learn_bets(book):
+    """Do the hourly bets beat our own next-hour guess? Replays every saved hour in order, using only earlier days.
+
+    The bets settle on an average of several airports, not the one station the daily high uses, so each city's
+    usual gap is taken out first. A city stays at zero until it has enough hours and the bets really helped.
+    """
+    out = {}
+    for city in HOURLY_BETS:
+        days = {}
+        for (d, c, src), v in book.items():
+            if c == city and src == "bets":
+                real, ours = book.get((d, c, "actual")), book.get((d, c, "guess"))
+                if real and ours:
+                    days[d] = [(b, g, a) for b, g, a in zip(v["hours"], ours["hours"], real["hours"]) if None not in (b, g, a)]
+        gap = lambda seen: sum(seen[-500:]) / (len(seen[-500:]) + 10)
+        gaps, tests = [], []
+        for d in sorted(days):
+            if len(gaps) >= 24:
+                tests.append([(b - gap(gaps), g, a) for b, g, a in days[d]])
+            gaps += [b - a for b, g, a in days[d]]
+        weight = 0.0
+        tests = [t for t in tests if t]
+        if len(days) >= BETS_NEED[0] and len(gaps) >= BETS_NEED[1] and len(tests) >= 5:
+            off = lambda w, rows: sum(abs(w * b + (1 - w) * g - a) for b, g, a in rows) / len(rows)
+            every = [x for t in tests for x in t]
+            best = min((0.25, 0.5, 0.75), key=lambda w: off(w, every))
+            # closer overall is not enough: it has to keep winning day after day, so one lucky day can't switch it on
+            won = [off(0, t) - off(best, t) for t in tests]
+            mean = sum(won) / len(won)
+            wobble = math.sqrt(sum((x - mean) ** 2 for x in won) / (len(won) - 1) / len(won))
+            if off(best, every) < off(0, every) * 0.95 and mean > 3 * wobble:
+                weight = best
+        out[city] = (round(gap(gaps), 2), weight, len(days), len(gaps))
+    return out
+
+
+def outlook(city, day, book, hours):
+    """Real temperatures so far, and what our forecasts say for the hours still to come."""
     real = book.get((day, city, "actual"), {"hours": [None] * 24})["hours"]
     seen = [i for i, x in enumerate(real) if x is not None]
     if not seen:
@@ -594,6 +675,23 @@ def live(rows, book, hours):
             v = mean_at(first, i)
         if v is not None:
             ahead[i] = v + miss * 0.5 * 0.8 ** (i - now)      # today's miss fades as the hours go by
+    return dict(now=now, so_far=so_far, ahead=ahead)
+
+
+def live(rows, book, hours):
+    """Update one city's odds with the real temperatures so far. This never changes the call."""
+    city, day = rows[0]["city"], rows[0]["date"]
+    sky = outlook(city, day, book, hours)
+    if not sky:
+        return None
+    now, so_far, ahead = sky["now"], sky["so_far"], sky["ahead"]
+    # if the hourly bets have proven themselves here, let them pull the next hours toward what they expect
+    warm, weight = BETS.get(city, (0, 0))[:2]
+    expect = book.get((day, city, "bets"), {"hours": [None] * 24})["hours"]
+    h = next((i for i in sorted(ahead) if expect[i] is not None), None)
+    if weight and h is not None:
+        pull = max(-3.0, min(3.0, weight * (expect[h] - warm - ahead[h])))
+        ahead = {i: v + pull * 0.8 ** max(0, i - h) for i, v in ahead.items()}
     if ahead:
         peak = max(ahead, key=ahead.get)
         rest, wobble = ahead[peak], min(rows[0]["spread"], 0.7 + 0.16 * (peak - now))
@@ -650,6 +748,10 @@ def my_report(log, today, saved, brain, stats):
     if past["off"]:
         out += [f"Average miss: {past['off'][0]:.2f}° before learning, {past['off'][1]:.2f}° after. Corrections are {'on' if past['use'] else 'off, because they did not help'}.", ""]
     out += [f"It trusts its own odds {w(brain['trust'])} at night and {w(brain['live'])} during the day. The rest goes to the bettors. Both started at {w(TRUST)}.", ""]
+
+    if BETS:
+        out += ["## Hourly bets", "", "| City | Days | Hours | They run warm by | How much we listen |", "|---|---|---|---|---|"]
+        out += [f"| {c} | {d} | {n} | {g:+.1f}° | {w(x)} |" for c, (g, x, d, n) in BETS.items()] + [""]
 
     def ahead(rows, i, kind):
         """How many of these bets were more likely than not to win at that hour."""
@@ -756,6 +858,15 @@ def full_days(book):
     return max(n.values(), default=0)
 
 
+CROWD = {}          # ticker: (open shares, chance bettors give Yes). Each open share holds $1 of people's money.
+
+
+def crowd(today, count=5):
+    """The bets with the most money riding on them right now. Bigger means popular, not right."""
+    rows = [(CROWD[r["ticker"]], r) for r in today if r["ticker"] in CROWD and CROWD[r["ticker"]][0] > 0]
+    return [dict(city=r["city"], range=r["range"], money=round(m), yes=y) for (m, y), r in sorted(rows, key=lambda x: -x[0][0])[:count]]
+
+
 def price_now(today):
     """What each bet costs right now on Kalshi. Returns {ticker: (cost of Yes, cost of No)}, or None if closed."""
     events = sorted({r["ticker"].rsplit("-", 1)[0] for r in today})
@@ -766,6 +877,8 @@ def price_now(today):
             for m in get(f"{KALSHI}/markets?event_ticker={event}&limit=100").get("markets", []):
                 bid, ask = price(m, "yes_bid"), price(m, "yes_ask")
                 out[m["ticker"]] = (ask, 1 - bid) if m.get("status") == "active" and bid is not None and ask is not None else None
+                if out[m["ticker"]]:
+                    CROWD[m["ticker"]] = (float(m.get("open_interest_fp") or m.get("open_interest") or 0), round((bid + ask) / 2, 3))
         except (OSError, ValueError, KeyError) as err:
             print(f"  No live price for {event}: {err}")
         return out
@@ -839,6 +952,19 @@ def announce(today, book, prices=None, brain=None):
         news = ([new] + news)[:6]
         NEWS.write_text(json.dumps(news, indent=1), encoding="utf-8")
     return news
+
+
+def by_verdict(log):
+    """Every graded bet, split by how it looked when we picked it: good, some risk, risky, too risky. [won, total]"""
+    out = [[0, 0] for _ in range(4)]
+    for r in log:
+        if r["pick"] and r["result"]:
+            odds = r["model"] if r["pick"] == "YES" else 1 - r["model"]
+            risk = 1 - (odds + r["cost"]) / 2
+            tier = out[0 if risk < .2 else 1 if risk < .35 else 2 if risk < .5 else 3]
+            tier[0] += r["profit"] > 0
+            tier[1] += 1
+    return out
 
 
 def safe_record(log):
@@ -1055,6 +1181,20 @@ def score(rows):
     return out
 
 
+def bets_view(today, book):
+    """For the page: what hourly bettors expect next in each city, and whether we listen to them yet."""
+    out = {}
+    for r in today:
+        real = (book or {}).get((r["date"], r["city"], "actual"), {"hours": [None] * 24})["hours"]
+        last = max((i for i, x in enumerate(real) if x is not None), default=-1)
+        said = (book or {}).get((r["date"], r["city"], "bets"), {"hours": [None] * 24})["hours"]
+        h = next((i for i in range(last + 1, 24) if said[i] is not None), None)
+        if h is not None:
+            _, weight, days, _ = BETS.get(r["city"], (0, 0, 0, 0))
+            out[r["city"]] = dict(hour=h, temp=said[h], used=bool(weight), days=days, need=BETS_NEED[0])
+    return out
+
+
 def report(today, log, skipped, demo=False, hours=None, book=None, prices=None, news=None, saved=None, brain=None):
     if not demo:
         log = [r for r in log if r["date"] >= SCORE_FROM]
@@ -1086,7 +1226,7 @@ def report(today, log, skipped, demo=False, hours=None, book=None, prices=None, 
     data = dict(today=sorted(cities, key=lambda c: c["city"]), score=score(log), daily=[d for d in daily if d["days"]],
                 board=[b for b in board if b["days"]], skipped=skipped, start=SCORE_FROM, enough=ENOUGH_DAYS, demo=demo,
                 recent=[{k: r[k] for k in ("date", "city", "pick", "range", "profit")} for r in graded[:30]],
-                discord=DISCORD, fee=FEE_RATE, hours=hours or {}, safe=safe_record(log), sure=sorted(sure, key=lambda x: -x["now"])[:8], news=(news or [])[:2], prev=previous(log, max((r["date"] for r in today), default=""), book), learned=full_days(book) if book else 0, need=LEARN_DAYS, board2=leaderboard(book, log) if book else [], updated=f"{clock:%B} {clock.day}, {clock:%I:%M %p} EST")
+                discord=DISCORD, fee=FEE_RATE, hours=hours or {}, safe=safe_record(log), tiers=by_verdict(log), crowd=[] if demo else crowd(today), bets={} if demo else bets_view(today, book), sure=sorted(sure, key=lambda x: -x["now"])[:8], news=(news or [])[:2], prev=previous(log, max((r["date"] for r in today), default=""), book), learned=full_days(book) if book else 0, need=LEARN_DAYS, board2=leaderboard(book, log) if book else [], updated=f"{clock:%B} {clock.day}, {clock:%I:%M %p} EST")
     page = PAGE.replace("__NAME__", html.escape(NAME))
     page = page.replace("__BANNER__", '<p class="demo">Demo: every number on this page is made up.</p>' if demo else "")
     return page.replace("__GEO__", GEO).replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
@@ -1149,7 +1289,8 @@ def main():
         out.parent.mkdir(exist_ok=True)
         print("Loading hourly forecasts...")
         hours = hourly_all(today)
-        book = remember(today, hours)
+        book = hourly_bets(today, remember(today, hours), hours)
+        BETS.update(learn_bets(book))
         prices, saved = price_now(today), track(log, book)
         brain["live"] = learn_hours(log, saved)
         my_report(log, today, saved, brain, study(log, saved, brain))
@@ -1177,7 +1318,7 @@ GEO = r'''{"st":{"TX":"M372,351L396,352L426,354L424,398L429,403L438,404L452,411L
 PAGE = r'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>__NAME__</title><meta name="description" content="A weather model takes on the betting market in 20 US cities. Every call graded in public.">
 <meta name="theme-color" content="#0b0706"><meta name="apple-mobile-web-app-title" content="__NAME__">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0706'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%23ff6a2b'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160'%3E%3Cdefs%3E%3ClinearGradient id='hcg' gradientUnits='userSpaceOnUse' x1='0' y1='10' x2='124' y2='90'%3E%3Cstop stop-color='%23ffe27a'/%3E%3Cstop offset='.45' stop-color='%23ffb21f'/%3E%3Cstop offset='1' stop-color='%23ff4a12'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='160' height='160' rx='36' fill='%230b0706'/%3E%3Cg transform='translate(15 30)'%3E%3Cdefs%3E%3Cmask id='j60341242382248258' maskUnits='userSpaceOnUse' x='0' y='0' width='170' height='100'%3E%3Crect width='170' height='100' fill='%23fff'/%3E%3Cpath d='M99 27Q101.89 46.09 116 50Q101.89 53.91 99 73Q96.11 53.91 82 50Q96.11 46.09 99 27z' fill='%23000'/%3E%3Cpath d='M105 50L170 -32.11V132.11z' fill='%23000'/%3E%3C/mask%3E%3C/defs%3E%3Cg mask='url(%23j60341242382248258)' fill='url(%23hcg)'%3E%3Cpath d='M6 10H29V38H47V10H70V90H47V61H29V90H6z'/%3E%3Cpath d='M128.00 50.00L127.98 51.48L127.92 52.96L127.81 54.44L127.67 55.91L127.48 57.38L127.26 58.84L126.99 60.28L126.68 61.71L126.34 63.13L125.95 64.54L125.52 65.92L125.06 67.29L124.56 68.63L124.02 69.95L123.44 71.25L122.83 72.52L122.19 73.77L121.51 74.98L120.79 76.17L120.05 77.32L119.27 78.44L118.46 79.52L117.62 80.57L116.75 81.58L115.85 82.56L114.93 83.49L113.98 84.38L113.01 85.23L112.02 86.04L111.00 86.81L109.96 87.53L108.90 88.20L107.83 88.83L106.74 89.41L105.63 89.94L104.51 90.42L103.37 90.85L102.23 91.24L101.07 91.57L99.90 91.85L98.73 92.09L97.55 92.27L96.37 92.40L95.19 92.47L94.00 92.50L92.81 92.47L91.63 92.40L90.45 92.27L89.27 92.09L88.10 91.85L86.93 91.57L85.77 91.24L84.63 90.85L83.49 90.42L82.37 89.94L81.26 89.41L80.17 88.83L79.10 88.20L78.04 87.53L77.00 86.81L75.98 86.04L74.99 85.23L74.02 84.38L73.07 83.49L72.15 82.56L71.25 81.58L70.38 80.57L69.54 79.52L68.73 78.44L67.95 77.32L67.21 76.17L66.49 74.98L65.81 73.77L65.17 72.52L64.56 71.25L63.98 69.95L63.44 68.63L62.94 67.29L62.48 65.92L62.05 64.54L61.66 63.13L61.32 61.71L61.01 60.28L60.74 58.84L60.52 57.38L60.33 55.91L60.19 54.44L60.08 52.96L60.02 51.48L60.00 50.00L60.02 48.52L60.08 47.04L60.19 45.56L60.33 44.09L60.52 42.62L60.74 41.16L61.01 39.72L61.32 38.29L61.66 36.87L62.05 35.46L62.48 34.08L62.94 32.71L63.44 31.37L63.98 30.05L64.56 28.75L65.17 27.48L65.81 26.23L66.49 25.02L67.21 23.83L67.95 22.68L68.73 21.56L69.54 20.48L70.38 19.43L71.25 18.42L72.15 17.44L73.07 16.51L74.02 15.62L74.99 14.77L75.98 13.96L77.00 13.19L78.04 12.47L79.10 11.80L80.17 11.17L81.26 10.59L82.37 10.06L83.49 9.58L84.63 9.15L85.77 8.76L86.93 8.43L88.10 8.15L89.27 7.91L90.45 7.73L91.63 7.60L92.81 7.53L94.00 7.50L95.19 7.53L96.37 7.60L97.55 7.73L98.73 7.91L99.90 8.15L101.07 8.43L102.23 8.76L103.37 9.15L104.51 9.58L105.63 10.06L106.74 10.59L107.83 11.17L108.90 11.80L109.96 12.47L111.00 13.19L112.02 13.96L113.01 14.77L113.98 15.62L114.93 16.51L115.85 17.44L116.75 18.42L117.62 19.43L118.46 20.48L119.27 21.56L120.05 22.68L120.79 23.83L121.51 25.02L122.19 26.23L122.83 27.48L123.44 28.75L124.02 30.05L124.56 31.37L125.06 32.71L125.52 34.08L125.95 35.46L126.34 36.87L126.68 38.29L126.99 39.72L127.26 41.16L127.48 42.62L127.67 44.09L127.81 45.56L127.92 47.04L127.98 48.52L128.00 50.00z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,300..800&display=swap" rel="stylesheet">
 <style>
@@ -1185,14 +1326,14 @@ PAGE = r'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name
 :root{color-scheme:dark;--bg:#0b0706;--ink:#f3f6f7;--dim:#bfaea6;--line:#ffffff14;--card:linear-gradient(180deg,#1a1311,#130d0b);--mk:#9b8d86;--win:#84e3ab;--lose:#ff9a8c;transition:--t .9s,--t2 .9s}
 *{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.45 Archivo,system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
 .sky{position:absolute;inset:0 0 auto;height:1250px;z-index:-1;overflow:hidden;-webkit-mask:linear-gradient(#000 50%,#0000);mask:linear-gradient(#000 50%,#0000)}
-.sky::before,.sky::after{content:"";position:absolute;width:110vmax;height:110vmax;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--t) 34%,#0000),#0000);left:-52vmax;top:-48vmax;animation:a 24s ease-in-out infinite alternate}
-.sky::after{background:radial-gradient(closest-side,#d2410f66,#0000);left:auto;right:-50vmax;top:-18vmax;animation-duration:32s;animation-direction:alternate-reverse}
+.sky::before,.sky::after{content:"";position:absolute;width:110vmax;height:110vmax;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--t) 30%,#0000),#0000);left:-52vmax;top:-48vmax;animation:a 24s ease-in-out infinite alternate}
+.sky::after{background:radial-gradient(closest-side,color-mix(in srgb,var(--t) 20%,#0000),#0000);left:auto;right:-50vmax;top:-18vmax;animation-duration:32s;animation-direction:alternate-reverse}
 @keyframes a{to{transform:translate(9vmax,6vmax) scale(1.12)}}
 h1,h2,p{margin:0}h1{font-size:clamp(25px,3vw,36px);font-weight:650;letter-spacing:-.02em;line-height:1.1}h2{font-size:18px;font-weight:650;line-height:1.2}
 .w{max-width:1320px;margin:auto;padding:0 20px}.dim{color:var(--dim)}small{font-size:13.5px}button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .demo{background:#ffd84d;color:#1c1600;padding:9px 20px;font-weight:700;text-align:center}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-nav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-block:20px 26px}nav>b{font-weight:750;font-size:18px;display:flex;align-items:center;gap:10px}nav>b::before{content:"";width:16px;height:16px;border-radius:50%;background:var(--t);box-shadow:0 0 18px var(--t)}
+nav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-block:20px 26px}nav>b{font-weight:800;font-stretch:116%;letter-spacing:-.02em;font-size:20px;display:flex;align-items:center;gap:10px}nav>b svg{flex:none}
 .cta{background:#fff;color:#0b0706;font-weight:700;text-decoration:none;padding:11px 18px;border-radius:99px}
 .intro{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:8px 30px;margin-bottom:20px}.intro .dim,.now .dim{color:#e9dcd5}
 .g{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}.c{background:var(--card);border:1px solid var(--line);border-radius:26px;padding:22px}
@@ -1200,7 +1341,7 @@ nav{display:flex;justify-content:space-between;align-items:center;gap:16px;paddi
 @media(max-width:1000px){.s4,.s5,.s7,.s8{grid-column:span 12}.s3{grid-column:span 6}.g{gap:12px}.c{border-radius:22px;padding:18px}}
 .h{display:flex;justify-content:space-between;align-items:center;gap:12px}
 /* city */
-.now{display:flex;flex-direction:column;background:linear-gradient(180deg,#150f0d 45%,color-mix(in srgb,var(--t) 58%,#150f0d));transition:--t .7s}.now>.h{align-items:flex-start}.now h2{font-size:24px}.now{position:relative}#card{display:flex;flex-direction:column;flex:1}#card>.h{padding-right:112px;min-height:58px;align-items:flex-start}.now .arrows{position:absolute;right:22px;top:22px;z-index:2;display:flex;gap:8px}.arrows button{width:44px;height:44px;border-radius:50%;background:#ffffff14;font-size:18px}.arrows button:hover{background:#ffffff2b}
+.now{display:flex;flex-direction:column;background:linear-gradient(180deg,#150f0d 45%,color-mix(in srgb,var(--t) 26%,#150f0d));transition:--t .7s}.now>.h{align-items:flex-start}.now h2{font-size:24px}.now{position:relative}#card{display:flex;flex-direction:column;flex:1}#card>.h{padding-right:112px;min-height:58px;align-items:flex-start}.now .arrows{position:absolute;right:22px;top:22px;z-index:2;display:flex;gap:8px}.arrows button{width:44px;height:44px;border-radius:50%;background:#ffffff14;font-size:18px}.arrows button:hover{background:#ffffff2b}
 .temp{font-size:clamp(118px,13vw,184px);font-weight:300;line-height:.9;letter-spacing:-.06em;margin:0;padding:20px 0 12px}
 .pick{background:#0d0807cc;border-radius:18px;padding:15px 16px}.pick strong{display:block;font-size:20px;font-weight:650;margin:1px 0 12px}.meter{height:8px;border-radius:9px;background:#ffffff1f;position:relative}.meter i{position:absolute;inset:0 auto 0 0;border-radius:9px;background:var(--t)}.meter u{position:absolute;top:-4px;width:3px;height:16px;border-radius:3px;background:#fff}
 .ends{display:flex;justify-content:space-between;margin-top:9px;font-size:13.5px}
@@ -1237,19 +1378,30 @@ nav{gap:8px}nav>b{white-space:nowrap;margin-right:auto;gap:8px}.facts{margin-lef
 .pitch summary,.fold summary{font-size:18px;letter-spacing:0}.tx{padding:9px 14px 9px 9px;gap:11px}.tx em small{font-size:12.5px}.tx u{width:46px;height:46px;font-size:16px}.txs{grid-template-columns:1fr}.src{gap:8px}.src b{font-size:21px}#hc{height:220px}.rec .v{font-size:30px}
 }
 footer{padding-block:34px 50px;font-size:14.5px}footer p+p{margin-top:7px}
+
+/* verdict: green is good, red is a no. The header logo follows the bet and goes back to gold when there is none */
+.g1{stop-color:color-mix(in srgb,var(--t) 50%,#fff)}.g2{stop-color:var(--t)}.g3{stop-color:color-mix(in srgb,var(--t) 72%,#000)}.gold .g1{stop-color:#ffe27a}.gold .g2{stop-color:#ffb21f}.gold .g3{stop-color:#ff4a12}
+.temp,.big{color:color-mix(in srgb,var(--t) 82%,#fff);font-weight:700;font-stretch:108%}.ver{display:flex;align-items:center;gap:12px;margin:0 0 16px}.ver b{flex:none;background:var(--t);color:#0b0706;font-size:19px;font-weight:750;line-height:1.1;padding:9px 14px;border-radius:12px}.ver span{font-size:15px;line-height:1.3;color:#e9dcd5}
+.cmp>div:first-child b,.ten .k{color:color-mix(in srgb,var(--t) 82%,#fff)}
+.rbar{position:relative;height:12px;border-radius:99px;margin:14px 6px 9px;background:linear-gradient(90deg,#ff4b3a 21%,#ff8a35 40%,#ffd04d 61%,#4fe08d 76%)}.rbar i{position:absolute;top:50%;width:24px;height:24px;border-radius:50%;background:#fff;border:5px solid #0b0706;transform:translate(-50%,-50%);transition:left .5s cubic-bezier(.2,.8,.2,1)}.rends{display:flex;justify-content:space-between;font-size:13.5px;color:var(--dim)}
+.pp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 14px;width:100%;text-align:left;padding:13px 0;border-top:1px solid var(--line)}.pp:first-child{border:0}.pp strong{font-size:17px;font-weight:650}.pp .m{font-size:19px;font-weight:700;text-align:right}.pp i{grid-column:1/-1;height:9px;border-radius:9px;background:#ffffff14;margin:5px 0 4px;overflow:hidden}.pp i u{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#ffe27a,#ffb21f 45%,#ff4a12)}.pp span{font-size:14.5px;color:var(--dim)}.pp .us{text-align:right;font-weight:650;color:#fff}
+.hb{margin:14px 0 4px;padding:13px 15px;border-radius:15px;background:#ffffff0d;font-size:15.5px}.hb b{font-size:17px}.hb small{display:block;color:var(--dim);margin-top:3px}
+.allt{display:inline-flex;align-items:center;min-height:44px;margin-top:10px;padding:0 16px;border-radius:99px;background:#ffffff17;color:#fff;font-size:15px;font-weight:600;text-decoration:none}.allt b{font-size:18px;margin-right:8px}.good{color:#6ff0a4}.bad{color:#ff7d70}html{scroll-padding-top:110px}#tiers:not(:empty){margin-bottom:18px}.rec .days{margin-top:0}.rec #rv{font-weight:750;font-stretch:108%;font-size:clamp(46px,7vw,76px)}#rc{font-size:18px;font-weight:650;margin:2px 0 6px}.tier{display:grid;grid-template-columns:92px 1fr 66px;gap:12px;align-items:center;font-size:15px;margin:9px 0}.tier i{display:block;height:12px;border-radius:9px;background:#ffffff1a;overflow:hidden}.tier i u{display:block;height:100%;border-radius:9px;background:var(--c)}.tier span:last-child{text-align:right}
+.go:not(.soft){background:var(--t)}.go:not(.soft):hover{background:color-mix(in srgb,var(--t) 85%,#fff)}
 </style></head><body>
 __BANNER__
 <div class="sky" aria-hidden="true"></div>
-<div class="w"><nav><b>__NAME__</b><span class="facts"><b id="fd"></b><span>20 cities a night</span></span><details class="dd" id="safe"><summary>Safer picks<b id="sfn"></b></summary><div class="ddb"><p class="dim" id="sfr"></p><div id="sfl"></div></div></details><details class="dd" id="up"><summary>Updates</summary><div id="news"></div></details><span id="cta"></span></nav>
-<div class="intro"><div><h1 id="h1"></h1><p class="dim" id="sub" style="margin-top:8px;max-width:62ch"></p><p id="st" style="margin-top:10px;font-size:14px;display:flex;align-items:center;gap:8px"></p></div></div>
+<div class="w"><nav><b><svg width="45" height="32" viewBox="5 6 121 88" aria-hidden="true"><defs><linearGradient id="hcg" gradientUnits="userSpaceOnUse" x1="0" y1="10" x2="124" y2="90"><stop class="g1"/><stop offset=".45" class="g2"/><stop offset="1" class="g3"/></linearGradient></defs><defs><mask id="j60341242382248258" maskUnits="userSpaceOnUse" x="0" y="0" width="170" height="100"><rect width="170" height="100" fill="#fff"/><path d="M99 27Q101.89 46.09 116 50Q101.89 53.91 99 73Q96.11 53.91 82 50Q96.11 46.09 99 27z" fill="#000"/><path d="M105 50L170 -32.11V132.11z" fill="#000"/></mask></defs><g mask="url(#j60341242382248258)" fill="url(#hcg)"><path d="M6 10H29V38H47V10H70V90H47V61H29V90H6z"/><path d="M128.00 50.00L127.98 51.48L127.92 52.96L127.81 54.44L127.67 55.91L127.48 57.38L127.26 58.84L126.99 60.28L126.68 61.71L126.34 63.13L125.95 64.54L125.52 65.92L125.06 67.29L124.56 68.63L124.02 69.95L123.44 71.25L122.83 72.52L122.19 73.77L121.51 74.98L120.79 76.17L120.05 77.32L119.27 78.44L118.46 79.52L117.62 80.57L116.75 81.58L115.85 82.56L114.93 83.49L113.98 84.38L113.01 85.23L112.02 86.04L111.00 86.81L109.96 87.53L108.90 88.20L107.83 88.83L106.74 89.41L105.63 89.94L104.51 90.42L103.37 90.85L102.23 91.24L101.07 91.57L99.90 91.85L98.73 92.09L97.55 92.27L96.37 92.40L95.19 92.47L94.00 92.50L92.81 92.47L91.63 92.40L90.45 92.27L89.27 92.09L88.10 91.85L86.93 91.57L85.77 91.24L84.63 90.85L83.49 90.42L82.37 89.94L81.26 89.41L80.17 88.83L79.10 88.20L78.04 87.53L77.00 86.81L75.98 86.04L74.99 85.23L74.02 84.38L73.07 83.49L72.15 82.56L71.25 81.58L70.38 80.57L69.54 79.52L68.73 78.44L67.95 77.32L67.21 76.17L66.49 74.98L65.81 73.77L65.17 72.52L64.56 71.25L63.98 69.95L63.44 68.63L62.94 67.29L62.48 65.92L62.05 64.54L61.66 63.13L61.32 61.71L61.01 60.28L60.74 58.84L60.52 57.38L60.33 55.91L60.19 54.44L60.08 52.96L60.02 51.48L60.00 50.00L60.02 48.52L60.08 47.04L60.19 45.56L60.33 44.09L60.52 42.62L60.74 41.16L61.01 39.72L61.32 38.29L61.66 36.87L62.05 35.46L62.48 34.08L62.94 32.71L63.44 31.37L63.98 30.05L64.56 28.75L65.17 27.48L65.81 26.23L66.49 25.02L67.21 23.83L67.95 22.68L68.73 21.56L69.54 20.48L70.38 19.43L71.25 18.42L72.15 17.44L73.07 16.51L74.02 15.62L74.99 14.77L75.98 13.96L77.00 13.19L78.04 12.47L79.10 11.80L80.17 11.17L81.26 10.59L82.37 10.06L83.49 9.58L84.63 9.15L85.77 8.76L86.93 8.43L88.10 8.15L89.27 7.91L90.45 7.73L91.63 7.60L92.81 7.53L94.00 7.50L95.19 7.53L96.37 7.60L97.55 7.73L98.73 7.91L99.90 8.15L101.07 8.43L102.23 8.76L103.37 9.15L104.51 9.58L105.63 10.06L106.74 10.59L107.83 11.17L108.90 11.80L109.96 12.47L111.00 13.19L112.02 13.96L113.01 14.77L113.98 15.62L114.93 16.51L115.85 17.44L116.75 18.42L117.62 19.43L118.46 20.48L119.27 21.56L120.05 22.68L120.79 23.83L121.51 25.02L122.19 26.23L122.83 27.48L123.44 28.75L124.02 30.05L124.56 31.37L125.06 32.71L125.52 34.08L125.95 35.46L126.34 36.87L126.68 38.29L126.99 39.72L127.26 41.16L127.48 42.62L127.67 44.09L127.81 45.56L127.92 47.04L127.98 48.52L128.00 50.00z"/></g></svg>__NAME__</b><span class="facts"><b id="fd"></b><span>20 cities a night</span></span><details class="dd" id="safe"><summary>Safer picks<b id="sfn"></b></summary><div class="ddb"><p class="dim" id="sfr"></p><div id="sfl"></div></div></details><details class="dd" id="up"><summary>Updates</summary><div id="news"></div></details><span id="cta"></span></nav>
+<div class="intro"><div><h1 id="h1"></h1><p class="dim" id="sub" style="margin-top:8px;max-width:62ch"></p><p id="st" style="margin-top:10px;font-size:14px;display:flex;align-items:center;gap:8px"></p><a class="allt" id="allt" href="#alltime"></a></div></div>
 <div class="g">
 <div class="c s4 now" id="panel"><div class="arrows"><button id="pv" aria-label="Previous city">←</button><button id="nx" aria-label="Next city">→</button></div><div id="card" aria-live="polite"></div></div>
 <div class="c s8 mapc"><div class="map" id="map"><svg viewBox="0 0 975 610" id="usa" role="img" aria-label="Map of the United States. States glow by how risky our call is."></svg></div><div><div class="key" id="key"></div><p class="keyn" id="keyn" style="margin-top:8px"></p></div></div>
 <div class="c s12 strip" id="strip"></div>
 <div class="c s12" id="picks"><h2 id="ph"></h2><p class="dim" style="margin:3px 0 6px;font-size:14.5px">Safest ones first. Amounts are for a $10 bet. These are practice picks, not real money.</p><div id="sb"></div><div class="txs" id="tb"></div><p class="dim" id="sk" style="margin-top:14px;font-size:14.5px"></p><small class="dim" id="skip"></small></div>
+<div class="c s12" id="pop"><h2>Where people are putting their money</h2><p class="dim" style="margin:3px 0 10px;font-size:14.5px">The biggest bets on Kalshi today. Popular doesn't mean good, so we show what we think too.</p><div id="popl"></div></div>
 <div class="c s12" id="prev"><h2 id="pvh"></h2><div id="pvs"></div><div class="txs" id="pvb"></div></div>
-<div class="c s12" id="hr"><div class="h"><h2 id="hh"></h2><span class="dim" id="hd" style="font-size:14.5px"></span></div><div class="src" id="src"></div><svg id="hc" role="img" aria-label="Hourly temperature from each source"></svg><p class="dim" id="hn" style="font-size:14px;margin-top:8px"></p></div>
-<div class="c s12 rec"><div><h2>Our record</h2><p class="v" id="rv"></p><p class="dim" id="rp"></p></div><div><div class="days" id="days" aria-hidden="true"></div><small class="dim" id="dl"></small></div></div>
+<div class="c s12" id="hr"><div class="h"><h2 id="hh"></h2><span class="dim" id="hd" style="font-size:14.5px"></span></div><div class="src" id="src"></div><svg id="hc" role="img" aria-label="Hourly temperature from each source"></svg><p id="hb" class="hb" hidden></p><p class="dim" id="hn" style="font-size:14px;margin-top:8px"></p></div>
+<div class="c s12 rec" id="alltime"><div><h2>How often we're right, all time</h2><p class="v" id="rv"></p><p id="rc"></p><p class="dim" id="rp"></p></div><div><div id="tiers"></div><div class="days" id="days" aria-hidden="true"></div><small class="dim" id="dl"></small></div></div>
 <details class="c s12 pitch fold" open><summary>Can one guy beat the weather market?</summary><div><p><strong>Locked in early</strong><span class="dim">Each call is made before the day gets going. We don't change it later.</span></p><p><strong>Every call gets graded</strong><span class="dim">Right or wrong, it stays on the page, next to how the market did.</span></p><p><strong>Sometimes the answer is no bet</strong><span class="dim">If the price looks fair, we say so and move on.</span></p><p><strong>Nothing secret</strong><span class="dim">It runs on public forecasts anyone can look up. The work is in comparing them and keeping score.</span></p></div></details>
 <details class="c s12 fold" open><summary>How it works</summary><div class="steps"><p><strong>1. We forecast the high</strong><span class="dim">We combine two official forecasts for the exact spot each market measures, then mix in what bettors expect.</span></p><p><strong>2. We check the market</strong><span class="dim">People trade on the weather at Kalshi. Their prices show what they expect.</span></p><p><strong>3. We make a call</strong><span class="dim">If the price looks off, we say so. Most days, most cities get no call. The next night we post whether we were right.</span></p></div></details>
 <details class="c s12"><summary id="ot"></summary><div class="in"><span class="leg"><span><i style="--c:var(--t)"></i>Us</span><span><i style="--c:var(--mk)"></i>Market</span></span><div class="odds" id="odds"></div><small class="dim">Percent chance of each high temperature.</small></div></details>
@@ -1282,7 +1434,11 @@ pcheck=p=>{const k=p.check;if(!k)return'';const[a,b]=PS[k.say];return`<div class
 $('h1').textContent=T.length?`How warm will it get ${day(T[0].date,{weekday:'long'})}?`:'The next forecast lands this evening';
 $('sub').textContent=`We guess the hottest it will get in 20 cities, then pick bets on it. Tap a city to see.${test?' This is a test run.':''}`;
 // map: each state glows by the risk of the call made there
-const RC=['#4fe08d','#ffd04d','#ff8a35','#ff4b3a'],hue=t=>t.pick?RC[risk(t.pick).k]:'#5f7a90',ST={Atlanta:'GA',Austin:'TX',Boston:'MA',Chicago:'IL',Dallas:'TX',Denver:'CO',Houston:'TX','Las Vegas':'NV','Los Angeles':'CA',Miami:'FL',Minneapolis:'MN','New Orleans':'LA','New York':'NY','Oklahoma City':'OK',Philadelphia:'PA',Phoenix:'AZ','San Antonio':'TX','San Francisco':'CA',Seattle:'WA'};
+const RC=['#4fe08d','#ffd04d','#ff8a35','#ff4b3a'],mix=(a,b,k)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-k)+parseInt(b.slice(i,i+2),16)*k).toString(16).padStart(2,'0')).join(''),
+heat=l=>{const S=[[.17,RC[0]],[.275,RC[1]],[.42,RC[2]],[.55,RC[3]]];if(l<=.17)return RC[0];for(let i=1;i<4;i++)if(l<=S[i][0])return mix(S[i-1][1],S[i][1],(l-S[i-1][0])/(S[i][0]-S[i-1][0]));return RC[3]},
+// the verdict on a bet right now: its risk, made worse if the price no longer pays or the bet is going badly
+ver=p=>{const q=p.check&&p.check.say;if(q==='closed')return{l:.5,k:4,name:'Closed',txt:'Betting on this one is over.'};let l=risk(p).l,txt='',bad=odds(p)<=paid(p);if(bad){l=Math.max(l,.46);txt=odds(p)<.35?'This one will probably lose.':'It costs more than the odds are worth.'}if(q==='up'||q==='thin'){l=Math.max(l,.36);txt='The price moved. Not much left to win.'}if(q==='dropped'||q==='losing'){l=Math.max(l,.6);txt='This one is going the wrong way.'}const k=l<.2?0:l<.35?1:l<.5?2:3;return{l,k,name:bad&&k<3?'Bad price':['Good bet','Some risk','Risky','Too risky'][k],txt:txt||['Our odds are strong and the price still pays.','Decent odds, but it could miss.','This could easily miss.','Don\'t bet this one.'][k]}},
+hue=t=>{if(!t.pick)return'#a08672';const v=ver(t.pick);return v.k===4?'#a08672':heat(v.l)},spotOn=l=>Math.max(3,Math.min(97,100-l/.7*100)),ST={Atlanta:'GA',Austin:'TX',Boston:'MA',Chicago:'IL',Dallas:'TX',Denver:'CO',Houston:'TX','Las Vegas':'NV','Los Angeles':'CA',Miami:'FL',Minneapolis:'MN','New Orleans':'LA','New York':'NY','Oklahoma City':'OK',Philadelphia:'PA',Phoenix:'AZ','San Antonio':'TX','San Francisco':'CA',Seattle:'WA'};
 if(T.length){
  const best={};for(const t of T)if(t.pick&&ST[t.city]){const s=ST[t.city];if(!best[s]||risk(t.pick).l<risk(best[s].pick).l)best[s]=t}
  const dc=T.find(t=>t.city==='Washington DC'&&t.pick),lit=Object.entries(best);
@@ -1292,20 +1448,21 @@ if(T.length){
  <g opacity=".62">${spot('','fill')}</g><path d="${G.lines}" fill="none" stroke="#fff" stroke-opacity=".13"/><path d="${G.land}" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="1.2"/><g>${spot('fill="none" stroke-width="2.4"','stroke')}</g>${dc?`<circle cx="828" cy="269" r="13" fill="${hue(dc)}"/>`:''}`;
  $('map').insertAdjacentHTML('beforeend',T.map((t,i)=>`<div class="pin" data-i="${i}" style="left:${G.xy[t.city][0]/9.75}%;top:${G.xy[t.city][1]/6.1}%"><i></i><span>${Math.round(hi(t))}°</span></div>`).join(''));
  $('map').onclick=e=>{const b=$('map').getBoundingClientRect(),a=(e.clientX-b.left)/b.width*975,d=(e.clientY-b.top)/b.height*610;let m=1e9,k=cur;T.forEach((t,i)=>{const[u,v]=G.xy[t.city],z=(u-a)**2+(v-d)**2;if(z<m){m=z;k=i}});show(k)};
- $('key').innerHTML=['Lower risk','Medium','High','Very high'].map((n,i)=>`<span><i style="--c:${RC[i]}"></i>${n}</span>`).join('')+'<span><i style="--c:#3a2b26;box-shadow:none"></i>No bet</span>';
- $('keyn').textContent='Green states have our least risky bets. Red are the riskiest. Dark means we skipped it. Green can still lose.';
+ $('key').innerHTML=['Good bet','Some risk','Risky','Too risky'].map((n,i)=>`<span><i style="--c:${RC[i]}"></i>${n}</span>`).join('')+'<span><i style="--c:#3a2b26;box-shadow:none"></i>No bet</span>';
+ $('keyn').textContent='Green is a good bet. Red is too risky, so leave it alone. Dark means we found nothing. Green can still lose.';
  new ResizeObserver(fit).observe($('map'));
 }
 function fit(){const keep=[],ps=[...document.querySelectorAll('.pin')];ps.sort((a,b)=>b.classList.contains('on')-a.classList.contains('on'));for(const p of ps){p.classList.remove('nolabel');const r=p.getBoundingClientRect();if(keep.some(k=>r.left<k.right+3&&r.right>k.left-3&&r.top<k.bottom+1&&r.bottom>k.top-1))p.classList.add('nolabel');keep.push(p.getBoundingClientRect())}}
 const TRIP=['Seattle','San Francisco','Los Angeles','Las Vegas','Phoenix','Denver','Minneapolis','Chicago','Oklahoma City','Dallas','Austin','San Antonio','Houston','New Orleans','Miami','Atlanta','Washington DC','Philadelphia','New York','Boston'],stop=c=>{const k=TRIP.indexOf(c);return k<0?99:k},ORD=T.map((_,i)=>i).sort((a,b)=>stop(T[a].city)-stop(T[b].city)),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;let shown=-1;
 const chance=t=>t.rows.map(r=>r.now),
-nobet=t=>{if(test)return`<p class="say">Calls start ${day(D.start,{month:'long',day:'numeric'})}.</p>`;const o=chance(t),mx=Math.max(...o),near=ORD.filter(i=>T[i].pick).sort((a,b)=>risk(T[a].pick).l-risk(T[b].pick).l).slice(0,3);return`<div><p class="bet"><b class="off">No bet</b>today</p><p class="dim nw1">${why(t)}</p></div><div><p class="dim nh">Where it could end up</p>${t.rows.map((r,k)=>`<div class="lk${o[k]===mx?' top':''}"><span>${esc(r.range)}</span><u><i style="width:${o[k]/mx*100}%"></i></u><b>${o[k]<.005?'0%':o[k]<.01?'<1%':pct(o[k])}${move(o[k],r.past.map(x=>x==null?null:x/100))}</b></div>`).join('')}</div>${near.length?`<div><p class="dim nh">Today's least risky bets</p><div class="jump">${near.map(i=>`<button data-go="${i}"><i style="--c:${hue(T[i])}"></i>${esc(T[i].city)}</button>`).join('')}</div></div>`:''}`};
-function card(i){const t=T[i],p=t.pick;return `<div class="h"><div><h2>${esc(t.city)}</h2><span class="dim">${t.live?'Hottest it should get today':`Hottest it should get ${day(t.date,{weekday:'long'})}`}</span></div></div><div class="temp">${Math.round(hi(t))}°</div>${t.live?`<p class="was">Hottest so far: <b>${Math.round(t.live.so_far)}°</b>. Last night we guessed ${Math.round(t.f)}°.</p>`:''}<div class="pick${p?'':' nb'}">${p?`<span class="dim">The bet</span><p class="bet"><b>${p.side==='YES'?'Yes':'No'}</b>${esc(p.range)}</p><p class="pl">${plain(p)}</p>${ruler(p,hi(t),t.live?t.live.so_far:null)}<p class="rk"><span><i style="--c:#4fe08d"></i>Wins</span><span><i style="--c:#ff5a48"></i>Loses</span><span>▼ ${t.live?'Where it\'s heading':'Our forecast'}</span></p><p class="dim" style="font-size:14px;margin:14px 0 10px">How likely this bet is to win right now:</p><div class="cmp"><div><span>We say</span><u><i style="--c:var(--t);width:${p.now*100}%"></i></u><b>${pct(p.now)}</b></div><div><span>Bettors say</span><u><i style="--c:var(--mk);width:${paid(p)*100}%"></i></u><b>${pct(paid(p))}</b></div></div>${odds(p)<.5?`<small class="dim" style="display:block;margin-top:9px">Probably won't happen, but we think it's likelier than the market does.</small>`:''}${t.live&&t.live.pick!=null?`<div class="lv"><div><span>Live at ${clock(t.live.hour)}</span><b>${mood(paid(p)<.5?Math.min(t.live.pick,.64):t.live.pick)}</b></div><small class="dim">Chance of winning is ${Math.max(1,Math.min(99,Math.round(t.live.pick*100)))}%${move(p.now,p.past)}. Last night it was ${pct(side(t))}. The odds move all day. Our bet doesn't.</small>${spark(p)}</div>`:''}<div class="risk r${risk(p).k}"><div><span>Risk</span><b>${risk(p).name}</b></div><div class="seg"><i></i><i></i><i></i><i></i></div><small class="dim">About ${Math.max(1,Math.round(risk(p).l*10))} out of 10 bets like this lose.</small></div>${pcheck(p)}<div class="ten"><div><span class="dim">Costs</span><b>${c(p.check&&p.check.now||p.cost)}</b></div><div><span class="dim">Bet $10, could win</span><b class="y">${cash(win(p.check&&p.check.now||p.cost))}</b></div></div>`:nobet(t)}</div>${t.event?`<a class="go${p?'':' soft'}" href="${esc(link(t))}" target="_blank" rel="noopener">${p&&(!p.check||p.check.say==='good')?'Open this bet on Kalshi':`See ${esc(t.city)} on Kalshi`} ↗</a>${p&&(!p.check||p.check.say==='good')?`<p class="tip">On Kalshi, find the <b>${esc(p.range)}</b> row and tap <b>${p.side==='YES'?'Yes':'No'}</b>. It may open on a different row.</p>`:''}`:''}`}
+nobet=t=>{if(test)return`<p class="say">Calls start ${day(D.start,{month:'long',day:'numeric'})}.</p>`;const o=chance(t),mx=Math.max(...o),near=ORD.filter(i=>T[i].pick&&ver(T[i].pick).k<3).sort((a,b)=>risk(T[a].pick).l-risk(T[b].pick).l).slice(0,3);return`<div><p class="bet"><b class="off">No bet</b>today</p><p class="dim nw1">${why(t)}</p></div><div><p class="dim nh">Where it could end up</p>${t.rows.map((r,k)=>`<div class="lk${o[k]===mx?' top':''}"><span>${esc(r.range)}</span><u><i style="width:${o[k]/mx*100}%"></i></u><b>${o[k]<.005?'0%':o[k]<.01?'<1%':pct(o[k])}${move(o[k],r.past.map(x=>x==null?null:x/100))}</b></div>`).join('')}</div>${near.length?`<div><p class="dim nh">Today's best bets</p><div class="jump">${near.map(i=>`<button data-go="${i}"><i style="--c:${hue(T[i])}"></i>${esc(T[i].city)}</button>`).join('')}</div></div>`:''}`};
+function card(i){const t=T[i],p=t.pick;return `<div class="h"><div><h2>${esc(t.city)}</h2><span class="dim">${t.live?'Hottest it should get today':`Hottest it should get ${day(t.date,{weekday:'long'})}`}</span></div></div><div class="temp"><span data-n="temp">${Math.round(hi(t))}</span>°</div>${p?`<div class="ver"><b>${ver(p).name}</b><span>${ver(p).txt}</span></div>`:''}${t.live?`<p class="was">Hottest so far: <b>${Math.round(t.live.so_far)}°</b>. Last night we guessed ${Math.round(t.f)}°.</p>`:''}<div class="pick${p?'':' nb'}">${p?`<span class="dim">${ver(p).k===3?'We\'d leave this one alone':'The bet'}</span><p class="bet"><b>${p.side==='YES'?'Yes':'No'}</b>${esc(p.range)}</p><p class="pl">${plain(p)}</p>${ruler(p,hi(t),t.live?t.live.so_far:null)}<p class="rk"><span><i style="--c:#4fe08d"></i>Wins</span><span><i style="--c:#ff5a48"></i>Loses</span><span>▼ ${t.live?'Where it\'s heading':'Our forecast'}</span></p><p class="dim" style="font-size:14px;margin:14px 0 10px">How likely this bet is to win right now:</p><div class="cmp"><div><span>We say</span><u><i style="--c:var(--t);width:${p.now*100}%"></i></u><b><span data-n="now">${Math.round(p.now*100)}</span>%</b></div><div><span>Bettors say</span><u><i style="--c:var(--mk);width:${paid(p)*100}%"></i></u><b>${pct(paid(p))}</b></div></div>${odds(p)<.5&&odds(p)>paid(p)?`<small class="dim" style="display:block;margin-top:9px">Probably won't happen, but we think it's likelier than the market does.</small>`:''}${t.live&&t.live.pick!=null?`<div class="lv"><div><span>Live at ${clock(t.live.hour)}</span><b>${mood(paid(p)<.5?Math.min(t.live.pick,.64):t.live.pick)}</b></div><small class="dim">Chance of winning is ${Math.max(1,Math.min(99,Math.round(t.live.pick*100)))}%${move(p.now,p.past)}. Last night it was ${pct(side(t))}. The odds move all day. Our bet doesn't.</small>${spark(p)}</div>`:''}<div class="risk" style="--c:var(--t)"><div><span>Is it a good bet?</span><b>${ver(p).name}</b></div><div class="rbar"><i style="left:${spotOn(ver(p).l)}%"></i></div><div class="rends"><span>Too risky</span><span>Good bet</span></div></div>${pcheck(p)}<div class="ten"><div><span class="dim">Costs</span><b>${c(p.check&&p.check.now||p.cost)}</b></div><div><span class="dim">Bet $10, could win</span><b class="y">${cash(win(p.check&&p.check.now||p.cost))}</b></div></div>`:nobet(t)}</div>${t.event?`<a class="go${p&&ver(p).k<2?'':' soft'}" href="${esc(link(t))}" target="_blank" rel="noopener">${p&&ver(p).k<2&&(!p.check||p.check.say==='good')?'Open this bet on Kalshi':`See ${esc(t.city)} on Kalshi`} ↗</a>${p&&ver(p).k<2&&(!p.check||p.check.say==='good')?`<p class="tip">On Kalshi, find the <b>${esc(p.range)}</b> row and tap <b>${p.side==='YES'?'Yes':'No'}</b>. It may open on a different row.</p>`:''}`:''}`}
+const last={};function roll(){const C=$('card');for(const e of C.querySelectorAll('[data-n]')){const k=e.dataset.n,b=+e.textContent,a=last[k];last[k]=b;if(calm||a==null||a===b)continue;C.setAttribute('aria-busy','true');const t0=performance.now();e.textContent=a;const f=now=>{if(!e.isConnected)return;const q=Math.min(1,(now-t0)/500);e.textContent=Math.round(a+(b-a)*(1-(1-q)**3));if(q<1)requestAnimationFrame(f);else C.removeAttribute('aria-busy')};requestAnimationFrame(f)}}
 function show(i){cur=(i+T.length)%T.length;const t=T[cur],p=t.pick,mx=Math.max(...t.rows.flatMap(r=>[r.now,r.bettors])),P=$('panel'),C=$('card'),at=ORD.indexOf(cur),was=ORD.indexOf(shown),dir=Math.sign(at-was);
- document.documentElement.style.setProperty('--t',hue(t));
+ document.documentElement.style.setProperty('--t',hue(t));document.documentElement.classList.toggle('gold',!p);
  if(shown!==cur){const h0=P.offsetHeight,mk=$('mk'),x0=mk&&mk.style.left;C.innerHTML=card(cur);
   if(shown>=0&&!calm){C.animate([{transform:`translateX(${dir*46}px)`,opacity:0},{transform:'none',opacity:1}],{duration:300,easing:'cubic-bezier(.2,.8,.2,1)'});const h1=P.offsetHeight;if(h0!==h1)P.animate([{height:h0+'px'},{height:h1+'px'}],{duration:300,easing:'cubic-bezier(.2,.8,.2,1)'});const m=$('mk');if(m&&x0){const x1=m.style.left;m.style.left=x0;m.offsetWidth;m.style.left=x1}}
-  shown=cur}
+  shown=cur;roll()}
  $('pv').disabled=at===0;$('nx').disabled=at===ORD.length-1;
  $('ot').textContent=`All the odds for ${t.city}`;
  $('odds').innerHTML=t.rows.map(r=>`<div class="${p&&p.range===r.range?'pk':''}"><div class="pair"><i style="--c:var(--t);height:${r.now/mx*88}%"><em>${Math.round(r.now*100)}</em></i><i style="--c:var(--mk);height:${r.bettors/mx*88}%"><em>${Math.round(r.bettors*100)}</em></i></div><div class="lb">${esc(r.range)}</div></div>`).join('');
@@ -1322,7 +1479,7 @@ function hours(at){const t=T[cur],H=D.hours[t.city]||{},L=SRC.filter(s=>H[s[0]])
  if(at!=null)g+=`<line x1="${X(at)}" x2="${X(at)}" y1="8" y2="${h-28}" stroke="#fff" stroke-opacity=".5"/>`;
  for(const[k,,c]of L){const p=H[k].map((v,i)=>v==null?null:[X(i).toFixed(1),Y(v).toFixed(1)]).filter(Boolean);g+=`<polyline points="${p.join(' ')}" fill="none" stroke="${c}" stroke-width="${k==='actual'?4:2.4}" stroke-linejoin="round" stroke-linecap="round"/>`;if(p.length===1||k==='actual'){const e=p[p.length-1];g+=`<circle cx="${e[0]}" cy="${e[1]}" r="5" fill="${c}"/>`}}
  s.innerHTML=g;const hs=L.filter(x=>x[0]!=='actual').map(x=>Math.max(...H[x[0]].filter(v=>v!=null))),gap=Math.round(Math.max(...hs)-Math.min(...hs));
- $('hn').textContent=`${hs.length<2?'':gap<=1?'The forecasts agree. ':gap<=3?`The forecasts are up to ${gap}° apart. `:`The forecasts are ${gap}° apart, so this city is hard to call. `}Forecasts only cover hours that hadn't happened at the last update. "Real so far" isn't the official reading.`}
+ $('hn').textContent=`${hs.length<2?'':gap<=1?'The forecasts agree. ':gap<=3?`The forecasts are up to ${gap}° apart. `:`The forecasts are ${gap}° apart, so this city is hard to call. `}Forecasts only cover hours that hadn't happened at the last update. "Real so far" isn't the official reading.`;hbets(t);}
 $('hc').onpointermove=$('hc').onpointerdown=e=>{const b=$('hc').getBoundingClientRect();hours(Math.max(0,Math.min(23,Math.round((e.clientX-b.left-34)/(b.width-46)*23))))};$('hc').onpointerleave=()=>hours();
 new ResizeObserver(()=>T.length&&hours()).observe($('hc'));
 $('strip').innerHTML=ORD.map(i=>[T[i],i]).map(([t,i])=>`<button data-i="${i}"><i style="--c:${hue(t)}"></i><b>${Math.round(hi(t))}°</b>${esc(t.city)}</button>`).join('');
@@ -1332,13 +1489,24 @@ if(innerWidth<=700)document.querySelectorAll('.fold').forEach(e=>e.removeAttribu
 {let c0='';try{c0=sessionStorage.getItem('city')||''}catch(e){}const k=T.findIndex(x=>x.city===c0);if(k>=0)cur=k;const look=async()=>{if(document.hidden)return;try{const h=await(await fetch(location.pathname,{cache:'no-store'})).text(),m=h.match(/"updated": "([^"]+)"/);if(m&&m[1]!==D.updated){try{sessionStorage.setItem('city',T[cur].city)}catch(e){}location.reload()}}catch(e){}};if(location.protocol==='https:'){setInterval(look,3e5);document.addEventListener('visibilitychange',look)}}
 $('card').addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g){show(+g.dataset.go);return}const b=e.target.closest('.rul button');if(!b)return;const t=T[cur];document.querySelectorAll('.rul button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('tell').innerHTML=payoff(t.pick,+b.dataset.x,t.live?t.live.so_far:null)});
 document.addEventListener('click',e=>{for(const d of document.querySelectorAll('.dd'))if(!d.contains(e.target))d.removeAttribute('open')});
-const steady=()=>{const C=$('card'),P=$('panel');P.style.minHeight='';if(innerWidth<=1000||!T.length)return;const keep=C.innerHTML;let h=0;for(let i=0;i<T.length;i++){C.innerHTML=card(i);h=Math.max(h,P.scrollHeight)}C.innerHTML=keep;P.style.minHeight=h+2+'px'};let ww=0;addEventListener('resize',()=>{if(innerWidth!==ww){ww=innerWidth;steady()}});
+const steady=()=>{const C=$('card'),P=$('panel');P.style.minHeight='';if(innerWidth<=1000||!T.length)return;const keep=card(cur);let h=0;for(let i=0;i<T.length;i++){C.innerHTML=card(i);h=Math.max(h,P.scrollHeight)}C.innerHTML=keep;P.style.minHeight=h+2+'px'};let ww=0;addEventListener('resize',()=>{if(innerWidth!==ww){ww=innerWidth;steady()}});
 if(T.length)show(cur);steady();document.fonts&&document.fonts.ready.then(steady);if(!T.length)['panel','strip','picks'].forEach(i=>$(i).hidden=true);
 // score
 const S=D.score,N=D.daily.length,won=D.daily.filter(d=>d.model<d.market).length;
 $('v0').textContent=S.days?pct(S.model_right/S.days):'–';$('v1').textContent=S.days?pct(S.market_right/S.days):'–';$('v3').textContent=S.picks?usd(S.profit):'–';
-$('rv').textContent=S.picks?`${S.wins} of ${S.picks} right`:`Starts ${day(D.start,{month:'long',day:'numeric'})}`;
-$('rp').textContent=!N?`Check back after ${D.enough} days to see if we're any good.`:(S.model<S.market?'So far, we\'re ahead of the market.':'So far, the market is beating us.')+(N<D.enough?" It's still early, so don't trust it yet.":'');
+function record(S,tiers,N){const g=S.picks,up=S.profit>0,need=g?S.cost/g:0,cl=g?up?'good':'bad':'';
+$('allt').innerHTML=g?`<b class="${cl}">${pct(S.wins/g)}</b> right all time, ${S.wins} of ${g}`:'All time: no bets graded yet';
+$('rv').className='v '+cl;$('rv').textContent=g?pct(S.wins/g):'0 of 0';
+$('rc').textContent=g?`${S.wins} of ${g} bets right`:'No bets graded yet';
+$('rp').textContent=g?`At these prices we need ${pct(need)} right to break even. One of each bet would have ${up?'made':'lost'} ${usd(Math.abs(S.profit)).replace('+','')}.${N<D.enough?` Only ${N} day${N===1?'':'s'} in, so it's too early to trust.`:''}`:`We started on ${day(D.start,{month:'long',day:'numeric'})}. Every bet gets counted here once its official result is in, wins and losses.`;
+$('tiers').innerHTML=g?['Good bet','Some risk','Risky','Too risky'].map((t,k)=>`<div class="tier" style="--c:${RC[k]}"><span>${t}</span><i><u style="width:${tiers[k][1]?tiers[k][0]/tiers[k][1]*100:0}%"></u></i><span>${tiers[k][1]?`${tiers[k][0]} of ${tiers[k][1]}`:'none'}</span></div>`).join('')+'<small class="dim">Split by how each bet looked when we picked it.</small>':''}
+record(S,D.tiers,N);
+// hourly bets
+function hbets(t){const b=D.bets[t.city],e=$('hb');e.hidden=!b;if(b)e.innerHTML=`Hourly bettors expect <b>${Math.round(b.temp)}°</b> at ${(b.hour%12)||12} ${b.hour<12?'AM':'PM'}.<small>${b.used?"They've been sharper than us here, so they help set today's number.":b.days<b.need?`We're checking them against real temperatures first: day ${Math.max(1,b.days)} of ${b.need}.`:"They haven't clearly beaten our own forecast here, so we don't use them yet."}</small>`}
+// the crowd
+function popular(P){$('pop').hidden=!P.length;const top=Math.max(...P.map(p=>p.money),1);$('popl').innerHTML=P.map(p=>{const i=T.findIndex(t=>t.city===p.city),t=T[i];if(!t)return'';const r=t.rows.find(r=>r.range===p.range),b=t.pick,same=b&&b.range===p.range,note=same?`Our bet: ${b.side==='YES'?'Yes':'No'}`:'Not our bet';
+return`<button class="pp" data-i="${i}"><strong>${esc(p.city)}, ${esc(p.range)}</strong><span class="m" style="color:#fff">$${p.money.toLocaleString('en-US')}</span><i><u style="width:${p.money/top*100}%"></u></i><span>Bettors say ${pct(p.yes)}${r?`, we say ${pct(r.now)}`:''}</span><span class="us">${note}</span></button>`}).join('')}
+popular(D.crowd);$('popl').onclick=e=>{const b=e.target.closest('button');if(b){show(+b.dataset.i);document.querySelector('.now').scrollIntoView({behavior:calm?'auto':'smooth'})}};
 if(!S.picks)$('full').hidden=true;
 $('std').innerHTML='<p style="margin-top:16px">Wins, losses and the hourly tracking are in your report on GitHub, in the file my_report.md.</p>';
 {const B=D.board2.sort((a,b)=>a.off-b.off),N2={ours:'High Caller',nws:'Weather Service',nbm:'Blend of Models',lamp:'Aviation model',yr:'Yr (Norway)'};$('lb').hidden=!Object.keys(D.hours).length;$('lrn').textContent='It checks real temperatures against every forecast, every hour.';const m=Math.max(...B.map(b=>b.off),.1);$('lbr').nextElementSibling.hidden=!B.length;$('lbr').innerHTML=B.map(b=>`<div class="lb2"><span>${N2[b.source]}</span><div><i style="width:${b.off/m*100}%"></i></div><span>${b.off.toFixed(1)}° off<br><small class="dim">${Math.abs(b.lean)<.3?'no lean':`runs ${Math.abs(b.lean).toFixed(1)}° ${b.lean<0?'cold':'warm'}`}</small></span></div>`).join('')}
@@ -1349,7 +1517,7 @@ function line(){const s=$('line'),w=s.clientWidth,h=170;if(w<80)return;let a=0;c
 new ResizeObserver(line).observe($('line'));
 // picks
 const n=T.filter(t=>t.pick).length;{const n=T.filter(x=>x.pick).length;$('ph').textContent=n?`${n} bet${n===1?'':'s'} for ${day(T[0].date,{weekday:'long'})}`:'No bets today'}
-$('tb').innerHTML=T.map((t,i)=>[t,i]).filter(x=>x[0].pick).sort((a,b)=>risk(a[0].pick).l-risk(b[0].pick).l).map(([t,i])=>`<button class="tx" data-i="${i}" style="--c:${hue(t)}"><u>${Math.round(hi(t))}°</u><div><strong>${esc(t.city)}</strong><span><b class="yn">${t.pick.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(t.pick.range)}</span></span></div><em>${risk(t.pick).name}<small>${c(t.pick.cost)}, wins ${cash(win(t.pick.cost))}</small></em></button>`).join('');
+$('tb').innerHTML=T.map((t,i)=>[t,i]).filter(x=>x[0].pick).sort((a,b)=>ver(a[0].pick).l-ver(b[0].pick).l).map(([t,i])=>`<button class="tx" data-i="${i}" style="--c:${hue(t)}"><u>${Math.round(hi(t))}°</u><div><strong>${esc(t.city)}</strong><span><b class="yn">${t.pick.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(t.pick.range)}</span></span></div><em>${ver(t.pick).name}<small>${c(t.pick.cost)}, wins ${cash(win(t.pick.cost))}</small></em></button>`).join('');
 const SC=x=>x>=.65?0:x>=.35?1:2,SN=['looking good','toss-up','in trouble'],SH=['#4fe08d','#ffd04d','#ff5a48'],score3=(v,names=SN)=>{const n=[0,1,2].map(k=>v.filter(x=>x===k).length);return`<div class="sbar">${n.map((m,k)=>m?`<i style="--c:${SH[k]};--n:${m}"></i>`:'').join('')}</div><div class="sleg">${n.map((m,k)=>m?`<span style="--c:${SH[k]}"><b>${m}</b>${names[k]}${k===1&&m>1?'s':''}</span>`:'').join('')}</div>`};
 {const L=T.filter(x=>x.pick&&x.live&&x.live.pick!=null);if(L.length){$('sb').innerHTML=score3(L.map(x=>SC(x.live.pick)));$('ph').textContent+=': live score';$('ph').nextElementSibling.textContent=`Green is winning, yellow could go either way, red is losing. It changes all day. These are practice picks, not real money.`;
  L.forEach(x=>{const e=$('tb').querySelector(`[data-i="${T.indexOf(x)}"]`),k=SC(x.live.pick);e.style.setProperty('--c',SH[k]);e.querySelector('em').innerHTML=`${mood(x.live.pick)}<small>${Math.round(x.live.so_far)}° so far, ${Math.max(1,Math.min(99,Math.round(x.live.pick*100)))}%</small>`});[...$('tb').children].sort((a,b)=>{const g=e=>{const l=T[+e.dataset.i].live;return l&&l.pick!=null?l.pick:-1};return g(b)-g(a)}).forEach(e=>$('tb').append(e))}}
@@ -1365,7 +1533,7 @@ $('tb').onclick=e=>{const r=e.target.closest('.tx');if(r){show(+r.dataset.i);$('
 $('skip').textContent=D.skipped.length?'Missing tonight: '+D.skipped.map(s=>s[0]).join(', ')+'.':'';
 if(D.board.length)$('board').innerHTML=`<h2>By city</h2><table><tr><th>City</th><th>Us</th><th>Market</th><th>Calls right</th><th class="r">Profit</th></tr>${D.board.map(b=>`<tr><td><strong>${esc(b.city)}</strong></td><td>${pct(b.model_right/b.days)} <small class="dim wide">${b.model_right}/${b.days}</small></td><td>${pct(b.market_right/b.days)}</td><td>${b.wins}/${b.picks}</td><td class="r ${b.profit<0?'n':'y'}">${usd(b.profit)}</td></tr>`).join('')}</table>`;else $('board').remove();
 if(D.recent.length)$('recent').innerHTML=`<h2>Latest results</h2><table><tr><th>Day</th><th>City</th><th>Call</th><th class="r">Result</th></tr>${D.recent.slice(0,20).map(r=>`<tr><td class="dim">${day(r.date,{month:'short',day:'numeric'})}</td><td>${esc(r.city)}</td><td>${r.pick==='YES'?'':'Not '}${esc(r.range)}</td><td class="r ${r.profit>0?'y':'n'}">${usd(r.profit)}</td></tr>`).join('')}</table>`;else $('recent').remove();
-$('st').innerHTML=`<i style="flex:none;width:9px;height:9px;border-radius:50%;background:${T.length>=15?'#84e3ab':'#ffa15c'}"></i>`+esc(`${T.length} of ${T.length+D.skipped.length} cities loaded. Updated ${D.updated}.`);addEventListener('hashchange',()=>location.reload());if(me)$('fd').textContent='Day '+Math.max(1,Math.floor((new Date()-new Date(D.start+'T00:00'))/864e5)+1)+' · ';if(!me){$('lb').hidden=true;if(!S.picks)document.querySelector('.rec').hidden=true}$('ft').textContent=`Updated ${D.updated}.`;
+$('st').innerHTML=`<i style="flex:none;width:9px;height:9px;border-radius:50%;background:${T.length>=15?'#84e3ab':'#ffa15c'}"></i>`+esc(`${T.length} of ${T.length+D.skipped.length} cities loaded. Updated ${D.updated}.`);addEventListener('hashchange',()=>location.reload());if(me)$('fd').textContent='Day '+Math.max(1,Math.floor((new Date()-new Date(D.start+'T00:00'))/864e5)+1)+' · ';if(!me){$('lb').hidden=true;}$('ft').textContent=`Updated ${D.updated}.`;
 }</script></body></html>
 '''
 
