@@ -16,6 +16,7 @@ from pathlib import Path
 
 # ---------- settings you can change ----------
 NAME = "Weather Desk"            # your brand name
+DISCORD = ""                     # paste your Discord invite link here to show a Join button
 # city: (Kalshi series, weather station the market settles on, hours from UTC in standard time)
 # Delete a line to drop a city.
 CITIES = {
@@ -33,6 +34,7 @@ CITIES = {
 SPREAD = 3.0                     # typical forecast miss in F. A starting guess: tune it
 MIN_EDGE = 0.05                  # only pick if the edge after fees is at least 5 cents
 FEE_RATE = 0.07                  # check Kalshi's current fee schedule
+SCORE_FROM = "2026-12-17"        # the Dec 16 test run stays in the log but isn't scored
 ENOUGH_DAYS = 30                 # fewer graded days than this is marked "too early"
 # ---------------------------------------------
 
@@ -123,14 +125,26 @@ def local_date(city, days=0):
     return (datetime.now(timezone.utc) + timedelta(hours=offset, days=days)).date()
 
 
+def scan_time():
+    """Only scan in the evening (5 PM to midnight Eastern) so every day is logged at a similar time."""
+    return (datetime.now(timezone.utc) - timedelta(hours=5)).hour >= 17
+
+
 def scan(city):
     """Tomorrow's forecast against tomorrow's prices, for one city."""
     series, station, _ = CITIES[city]
     tomorrow = local_date(city, 1)
     lon, lat = get(f"{NWS}/stations/{station}")["geometry"]["coordinates"]
-    url = get(f"{NWS}/points/{lat:.4f},{lon:.4f}")["properties"]["forecast"]
-    mean = next((float(p["temperature"]) for p in get(url)["properties"]["periods"]
+    point = get(f"{NWS}/points/{lat:.4f},{lon:.4f}")["properties"]
+    mean = next((float(p["temperature"]) for p in get(point["forecast"])["properties"]["periods"]
                  if p["isDaytime"] and p["startTime"][:10] == tomorrow.isoformat()), None)
+    # The market counts midnight to midnight, and the daytime forecast doesn't. When a front
+    # comes through, the day's high can happen just after midnight, so check every hour too.
+    zone = timezone(timedelta(hours=CITIES[city][2]))
+    hours = [float(p["temperature"]) for p in get(point["forecastHourly"])["properties"]["periods"]
+             if datetime.fromisoformat(p["startTime"]).astimezone(zone).date() == tomorrow]
+    if mean is not None and hours:
+        mean = max(mean, max(hours))
     if mean is None:
         raise ValueError("no forecast for tomorrow yet")
     event = f"{series}-{tomorrow.strftime('%y%b%d').upper()}"
@@ -215,73 +229,30 @@ def score(rows):
     return out
 
 
-def pct(a, b):
-    return f"{a / b:.0%}" if b else "–"
-
-
-def money(x):
-    return f"{'-' if x < 0 else '+'}${abs(x):.2f}"
-
-
 def report(today, log, skipped, demo=False):
-    e, s = html.escape, score(log)
-    cards = []
+    if not demo:
+        log = [r for r in log if r["date"] >= SCORE_FROM]
+    days = {}
+    for r in log:
+        days.setdefault(r["date"], []).append(r)
+    daily = [dict(date=d, **score(days[d])) for d in sorted(days)]
+    cities = []
     for (city, day), rows in group(today).items():
-        pick = next((r for r in rows if r["pick"]), None)
-        top = max(rows, key=lambda r: r["model"])
-        chance = (pick["model"] if pick["pick"] == "YES" else 1 - pick["model"]) if pick else 0
-        line = (f"<b class=pk>{pick['pick']} {e(pick['range'])}</b> at {pick['cost']*100:.0f}¢, model says {chance:.0%}"
-                if pick else "No pick: prices look fair")
-        bars = "".join(
-            f"<div class=r><span>{e(r['range'])}</span><div><i class=m style='width:{r['model']*75:.1f}%'></i>{r['model']:.0%}</div>"
-            f"<div><i class=k style='width:{r['market']*75:.1f}%'></i>{r['market']:.0%}</div></div>" for r in rows)
-        cards.append((not pick, city, f"<details><summary><span class=t>{rows[0]['forecast']:.0f}°</span><span><strong>{e(city)}</strong><br>{line}"
-                      f"<br><small>Likeliest: {e(top['range'])} ({top['model']:.0%})</small></span></summary><div class=b>"
-                      f"<p><small><i class='m q'></i> model <i class='k q'></i> market</small></p>{bars}</div></details>"))
-    cards = "".join(c[2] for c in sorted(cards))
-    if not s["days"]:
-        verdict, detail = "No results yet", "Grades fill in the day after each market closes. Run this every evening."
-    else:
-        dates = len({r["date"] for r in log if r["result"]})
-        early = dates < ENOUGH_DAYS
-        ahead = s["model"] < s["market"]
-        verdict = f"{'Ahead' if ahead else 'Behind'} after {dates} day{'' if dates == 1 else 's'}" if early else "Beating the market" if ahead else "Not beating the market"
-        detail = f"Average miss {s['model']:.3f} vs the market's {s['market']:.3f}. Lower is better." + (f" Too early to trust: wait for {ENOUGH_DAYS} days." if early else "")
-    rows = ""
-    for city in sorted({r["city"] for r in log}):
-        c = score([r for r in log if r["city"] == city])
-        if c["days"]:
-            tag = "<br><small>too early</small>" if c["days"] < ENOUGH_DAYS else ""
-            rows += (f"<tr><td>{e(city)}{tag}</td><td>{pct(c['model_right'], c['days'])}<br><small>{c['model_right']}/{c['days']}</small></td>"
-                     f"<td>{pct(c['market_right'], c['days'])}</td><td>{c['wins']}/{c['picks']}</td><td class={'w' if c['profit'] >= 0 else 'l'}>{money(c['profit'])}</td></tr>")
-    board = (f"<table><tr><th>City</th><th>Model right</th><th>Market right</th><th>Picks won</th><th>Profit</th></tr>{rows}</table>" if rows else "")
-    recent = [r for r in log if r["pick"] and r["result"]]
-    recent = "".join(f"<tr><td>{e(r['date'][5:])}</td><td>{e(r['city'])}</td><td>{r['pick']} {e(r['range'])}</td><td class={'w' if r['profit'] > 0 else 'l'}>{money(r['profit'])}</td></tr>"
-                     for r in sorted(recent, key=lambda r: r["date"], reverse=True)[:40])
-    recent = f"<h2>Latest graded picks</h2><table><tr><th>Day</th><th>City</th><th>Pick</th><th>Result</th></tr>{recent}</table>" if recent else ""
-    skip = "<p><small>Skipped: " + "; ".join(f"{e(c)} ({e(p)})" for c, p in skipped) + "</small></p>" if skipped else ""
-    note = "<p class=demo>Demo: every number on this page is made up.</p>" if demo else ""
+        p = next((r for r in rows if r["pick"]), None)
+        cities.append(dict(city=city, date=day, f=rows[0]["forecast"],
+                           event="" if demo else rows[0]["ticker"].rsplit("-", 1)[0].lower(),
+                           rows=[dict(range=r["range"], model=r["model"], market=r["market"]) for r in rows],
+                           pick=p and dict(side=p["pick"], range=p["range"], cost=p["cost"], model=p["model"])))
+    board = [dict(city=c, **score([r for r in log if r["city"] == c])) for c in sorted({r["city"] for r in log})]
+    graded = sorted((r for r in log if r["pick"] and r["result"]), key=lambda r: r["date"], reverse=True)
     now = datetime.now(timezone.utc) - timedelta(hours=5)
-    updated = f"{now:%b} {now.day}, {now:%I:%M %p} EST"
-    n = sum(bool(r["pick"]) for r in today)
-    day = min((r["date"] for r in today), default="")
-    return f"""<!DOCTYPE html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width">
-<title>{e(NAME)}</title><style>
-*{{box-sizing:border-box}}body{{margin:0;font:16px/1.45 system-ui,sans-serif;background:#fff;color:#12202e}}p{{margin:4px 0}}
-header{{background:#0d5c75;color:#fff;padding:26px 20px}}main,header>div{{max-width:860px;margin:auto}}main{{padding:4px 20px 40px}}
-h1{{font-size:34px;line-height:1.1;margin:6px 0 10px}}h2{{font-size:22px;margin:32px 0 8px}}small{{color:#50616e;font-size:13px}}
-.demo{{background:#ffd84d;margin:0;padding:8px 20px;font-weight:600}}
-.s{{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px}}.s b{{display:block;font-size:25px;line-height:1.2}}.s p{{font-size:14px}}
-.g{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));column-gap:28px;align-items:start}}
-details{{border-bottom:1px solid #d8e0e5}}summary{{display:flex;gap:14px;padding:12px 0;cursor:pointer;list-style:none}}summary::-webkit-details-marker{{display:none}}
-.t{{font-size:30px;font-weight:700;line-height:1.1;width:62px;flex:none;color:#0d5c75}}.pk{{color:#b93a15}}.b{{padding:0 0 16px}}
-.r{{margin:9px 0;font-size:14px}}.r div{{display:flex;align-items:center;gap:8px;height:18px}}i{{height:11px;display:inline-block}}.m{{background:#e4572e}}.k{{background:#9db4c0}}.q{{width:11px}}
-table{{width:100%;border-collapse:collapse;font-size:15px}}td,th{{text-align:left;vertical-align:top;padding:8px 6px 8px 0;border-bottom:1px solid #d8e0e5}}th{{font-size:13px}}.w{{color:#08703f}}.l{{color:#b3261e}}
-</style>{note}<header><div><p>{e(NAME)} · updated {updated}</p><h1>{verdict}</h1><p>{detail}</p>
-<div class=s><p><b>{pct(s['model_right'], s['days'])}</b>right range ({s['model_right']}/{s['days']})<br>market {pct(s['market_right'], s['days'])}</p><p><b>{s['wins']}/{s['picks']}</b>practice picks won</p><p><b>{money(s['profit'])}</b>on ${s['cost']:.2f} of practice picks, after fees</p></div></div></header>
-<main><h2>{n} pick{'' if n == 1 else 's'} for {e(day) or 'tomorrow'}</h2><p><small>Tap a city to see every range.</small></p><div class=g>{cards}</div>{skip}
-<h2>Scorecard by city</h2>{board or '<p>Nothing graded yet.</p>'}{recent}
-<p style="margin-top:28px"><small>Practice picks at 1 contract each. Not financial advice. Forecasts: National Weather Service. Prices and results: Kalshi. Not affiliated with either.</small></p></main></html>"""
+    data = dict(today=sorted(cities, key=lambda c: c["city"]), score=score(log), daily=[d for d in daily if d["days"]],
+                board=[b for b in board if b["days"]], skipped=skipped, start=SCORE_FROM, enough=ENOUGH_DAYS, demo=demo,
+                recent=[{k: r[k] for k in ("date", "city", "pick", "range", "profit")} for r in graded[:30]],
+                discord=DISCORD, fee=FEE_RATE, updated=f"{now:%B} {now.day}, {now:%I:%M %p} EST")
+    page = PAGE.replace("__NAME__", html.escape(NAME))
+    page = page.replace("__BANNER__", '<p class="demo">Demo: every number on this page is made up.</p>' if demo else "")
+    return page.replace("__GEO__", GEO).replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
 
 
 def demo_data():
@@ -321,8 +292,8 @@ def main():
         save_log(log)
         seen = {(r["city"], r["date"]) for r in log}
         # the first scan of each day counts; no do-overs
-        todo = [c for c in CITIES if (c, local_date(c, 1).isoformat()) not in seen]
-        print(f"Scanning {len(todo)} cities (about a minute)..." if todo else "Tomorrow is already logged.")
+        todo = [c for c in CITIES if (c, local_date(c, 1).isoformat()) not in seen] if scan_time() else []
+        print(f"Scanning {len(todo)} cities (about a minute)..." if todo else "Nothing new to scan right now. Refreshing the page.")
         skipped = []
         for city, rows, problem in scan_all(todo):
             log += rows
@@ -330,7 +301,8 @@ def main():
                 skipped.append((city, problem))
                 print(f"  Skipped {city}: {problem}")
         save_log(log)
-        today = [r for r in log if r["city"] in CITIES and r["date"] == local_date(r["city"], 1).isoformat()]
+        latest = max((r["date"] for r in log), default="")
+        today = [r for r in log if r["city"] in CITIES and r["date"] == latest]
         if not today and not log:
             raise ValueError("no city could be scanned. The reasons are listed above.")
         out = HERE / "site" / "index.html" if "--site" in sys.argv else REPORT
@@ -339,6 +311,141 @@ def main():
     print("Report saved:", out)
     if "--site" not in sys.argv:
         webbrowser.open(out.as_uri())
+
+
+# ---------- the web page ----------
+GEO = r'''{"land":"M780,466L783,476L787,486L795,500L806,514L807,522L812,529L820,544L823,554L824,575L822,574L822,583L820,586L807,590L801,578L793,574L792,575L785,563L780,559L781,555L778,557L766,543L771,533L765,530L767,534L765,537L762,533L764,517L762,510L759,505L755,505L746,498L745,495L740,491L732,487L727,487L726,492L723,492L716,497L712,498L714,501L707,500L706,494L696,488L689,486L681,486L664,490L656,488L653,482L652,490L646,489L644,491L636,490L625,495L619,499L624,502L626,498L628,501L627,507L623,508L626,513L632,514L635,518L634,522L624,516L620,515L613,521L608,515L601,523L598,520L590,517L584,508L579,509L579,506L574,508L575,511L571,513L554,508L541,510L535,511L522,517L527,513L522,514L524,509L518,511L520,519L523,519L510,530L492,539L480,548L475,555L470,566L470,574L473,587L470,576L470,569L472,560L480,546L489,541L484,542L477,547L474,553L469,552L473,556L469,564L468,576L471,592L474,595L467,597L464,593L452,592L440,585L434,584L431,574L428,570L428,559L420,552L419,548L412,541L410,534L406,526L405,522L398,513L394,511L390,506L378,505L366,505L361,517L357,522L353,521L348,517L337,511L330,504L328,498L328,492L323,480L316,475L306,463L302,460L299,454L296,452L264,448L263,458L247,456L208,450L172,429L142,412L145,407L99,402L98,398L99,388L97,382L86,370L82,369L82,362L76,362L70,357L65,349L55,345L49,344L46,340L50,328L46,325L47,321L42,313L37,300L35,296L36,289L40,286L38,281L35,281L31,274L32,267L33,261L35,266L38,270L39,265L36,257L33,260L29,255L26,253L28,250L27,243L24,240L20,229L21,219L24,216L24,209L18,197L19,193L27,184L31,173L33,160L31,157L34,146L33,140L43,126L45,121L57,92L61,81L62,75L65,71L71,70L66,69L64,65L66,57L71,54L67,51L68,34L66,30L66,23L70,20L77,27L90,33L95,33L97,39L92,52L96,52L98,42L102,38L101,27L102,21L99,19L100,14L140,25L184,36L198,39L233,46L265,52L303,57L340,62L377,66L404,68L445,70L479,71L511,71L511,62L516,64L520,77L531,79L532,81L540,78L551,82L553,87L555,84L563,87L566,91L577,86L578,89L588,88L596,91L582,98L573,106L570,109L559,119L560,121L568,120L576,115L580,116L577,123L580,120L585,123L594,117L601,116L619,101L624,100L615,112L616,117L619,112L628,114L633,121L644,121L652,115L662,114L670,111L670,118L676,118L683,115L684,121L690,126L693,124L694,128L685,127L681,129L676,127L674,131L671,128L663,127L661,130L653,131L650,135L645,139L648,134L644,135L643,138L638,140L632,153L629,157L626,166L628,166L633,159L636,157L638,151L642,148L635,165L635,174L632,181L633,185L631,195L634,206L634,212L634,217L640,230L647,231L652,228L655,224L659,216L660,205L659,198L652,184L654,180L652,175L655,168L655,160L657,155L661,154L664,148L664,156L666,158L668,153L667,146L674,142L670,138L675,133L685,135L687,138L697,140L701,147L699,149L702,154L702,162L699,166L699,169L695,171L694,177L699,180L705,171L710,168L715,172L719,186L722,191L721,200L716,199L715,207L708,222L718,225L719,224L726,227L733,223L738,223L748,213L756,209L768,200L776,192L780,186L777,182L775,176L784,172L796,170L800,172L809,169L817,162L819,161L817,154L819,152L815,150L815,146L820,141L829,128L832,124L858,118L886,111L887,105L891,102L895,103L894,99L900,86L898,83L900,74L899,67L906,48L909,48L912,52L923,46L930,50L939,80L945,80L946,87L949,90L952,88L957,95L953,99L950,106L947,104L944,110L939,114L937,110L936,118L932,114L931,110L929,120L930,123L918,131L913,138L910,150L909,155L914,158L909,166L917,171L922,178L929,175L931,177L920,183L918,179L915,185L913,186L911,183L910,182L907,181L908,191L902,193L893,197L885,198L882,203L874,208L877,208L891,204L895,200L900,202L886,213L872,219L869,216L869,217L867,221L871,222L873,237L870,247L865,257L863,259L863,254L859,254L852,250L849,246L849,246L850,244L849,249L853,252L855,258L861,263L864,270L863,280L858,288L857,301L853,301L853,292L855,284L852,285L848,276L846,279L841,274L842,271L846,271L839,266L839,259L842,252L837,254L838,263L836,269L840,279L844,284L835,282L830,278L827,280L827,274L825,279L830,279L832,283L838,283L846,287L848,300L845,299L849,305L847,309L840,305L846,310L855,308L859,316L856,317L859,323L847,333L856,330L863,329L866,335L860,344L852,345L843,343L854,347L850,356L855,353L859,354L863,350L856,361L851,361L844,365L838,370L834,377L833,384L829,383L823,386L816,392L813,399L814,404L801,419L792,424L793,427L786,435L783,442L781,454L778,460ZM826,267L828,270L826,267ZM616,351L615,352L616,351Z","lines":"M646,489L642,455L644,386L642,384L689,380L702,427L710,440L707,443L706,450L709,457L708,465L711,469L694,471L661,474L660,477L665,481L666,486L664,490M145,407L149,407L150,401L147,400L148,392L152,389L154,380L163,374L160,370L156,359L157,356L159,353L158,345L160,331L167,331L170,335L173,331L176,313L203,318L239,324L265,328L247,456M711,469L714,475L766,471L770,476L769,466L770,465L780,466M689,380L713,377L735,374L732,382L741,385L748,396L755,400L762,406L766,412L771,414L774,423L781,430L781,433L786,435M652,228L686,224L686,225L693,284L694,292L683,295L684,298L677,305L674,313L669,309L666,314L661,313L655,319L647,315L639,320L638,317L647,298L646,293L643,288L645,284L640,230M394,272L422,273L465,275L510,275L516,278L514,286L519,293L522,295L523,344L489,344L459,344L433,343L390,341M910,150L905,145L891,102M910,182L905,176L899,178L871,184L871,168L884,165L903,161L909,155M560,121L556,122L556,136L551,139L548,147L551,150L550,154L549,166L554,170L557,170L564,175L565,178L572,182L576,187L576,193L549,194L516,195L491,195L491,154L484,147L489,140L489,131L486,123L485,102L481,89L481,78L479,71M850,244L851,241L861,231L854,226L850,221L852,216L850,214L855,204L870,209L869,216M713,377L713,371L717,369L721,363L726,362L738,350L741,351L747,345L751,346L755,338L756,334L780,331L812,326L859,316M823,386L798,368L778,371L777,369L772,365L749,367L735,374M489,140L460,139L412,137L371,134L377,66M523,344L523,355L527,381L526,421L520,418L512,413L499,415L492,420L485,415L481,414L476,419L475,414L472,417L467,413L463,416L462,413L454,409L452,411L438,404L429,403L424,398L426,354L396,352L372,351L372,339M768,200L769,206L800,201L841,192L847,197L850,202L855,204M851,241L845,245L816,251L782,257L765,260L761,239L756,209M491,195L488,195L491,204L488,212L491,218L487,215L476,210L467,210L466,212L457,206L404,204L365,201L369,156L371,134M526,421L529,423L535,423L535,435L535,458L540,463L540,467L545,476L546,484L542,490L543,502L539,507L541,510M296,452L295,447L339,451L363,453L367,408L371,351L372,351M365,201L361,247M277,237L333,244L361,247L395,249L394,272L390,341L372,339L349,338L315,334L265,328L268,299L277,237L244,232L247,210L256,154L258,142L298,148L339,153L369,156M899,178L902,191L902,193M874,208L872,206L874,201L871,184M510,275L505,268L502,262L521,262L545,261L571,260L576,265L576,273L578,280L590,290L591,297L595,296L601,298L598,309L598,313L606,321L607,320L614,326L614,333L619,340L621,340L620,349L617,351L616,351M615,352L612,358L614,360L612,363L600,364L605,357L604,352L550,355L523,355M782,257L784,269L794,257L800,258L805,253L811,256L814,260L813,265L803,259L803,266L797,277L794,275L790,286L784,283L784,287L780,297L776,305L777,309L773,310L761,318L758,316L755,320L750,319L747,313L741,311L734,302L733,295L738,293L740,290L739,285L741,280L744,283L746,273L750,269L754,269L758,263L761,247L759,241L761,239M576,265L577,259L581,258L584,248L581,245L582,241L588,239L593,236L596,231L596,224L592,222L587,215L618,214L634,212M639,320L637,323L639,327L632,330L634,335L632,337L624,334L621,340M612,363L613,367L608,369L610,372L605,378L607,383L603,387L604,389L598,393L599,400L595,402L593,409L590,411L592,415L588,420L591,430L589,433L535,435M33,160L84,175L100,179L83,246L157,356M864,270L853,273L845,245M576,193L579,199L577,202L580,211L586,212L587,215M502,262L499,245L496,240L497,234L494,230L491,218M693,284L699,283L704,290L710,290L714,293L716,291L721,292L727,288L728,292L733,295M747,313L741,320L735,325L733,330L729,334L720,339L704,341L672,343L645,346L641,345L641,350L617,351M863,280L855,284M827,274L828,270M826,267L818,264L819,262L814,260M708,222L686,225M632,153L631,148L627,147L628,140L622,137L623,135L612,134L607,131L590,128L585,123M603,387L642,384M625,495L618,485L619,477L583,479L582,473L585,473L584,467L593,453L590,451L595,448L591,445L591,436L589,433M256,154L253,148L250,151L237,148L235,151L225,149L224,142L219,139L219,132L215,118L208,123L205,120L206,115L209,114L208,109L213,96L209,96L201,80L195,74L197,69L193,62L198,39M884,165L882,163L881,146L883,133L882,128L888,122L886,117L886,111M858,118L859,127L862,134L861,140L864,145L864,149L867,150L871,168M71,70L77,74L80,80L79,87L86,91L94,90L98,91L103,95L112,94L118,96L123,95L136,96L139,95L171,102L176,112L162,130L157,137L162,143L158,150L149,191L122,185L100,179M720,339L756,334M176,313L198,201L247,210M184,36L171,92L171,102M198,201L149,191","xy":{"Atlanta":[714,408],"Austin":[465,499],"Boston":[909,167],"Chicago":[636,228],"Dallas":[478,438],"Denver":[349,272],"Houston":[512,512],"Las Vegas":[152,330],"Los Angeles":[83,365],"Miami":[820,572],"Minneapolis":[543,163],"New Orleans":[611,501],"New York":[870,214],"Oklahoma City":[469,381],"Philadelphia":[853,239],"Phoenix":[198,400],"San Antonio":[449,514],"San Francisco":[35,265],"Seattle":[97,50],"Washington DC":[828,269]}}'''
+
+PAGE = r'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__NAME__</title><meta name="description" content="A weather model takes on the betting market in 20 US cities. Every call graded in public.">
+<meta name="theme-color" content="#0b0f14">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0f14'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%23ff7a2f'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,300..800&display=swap" rel="stylesheet">
+<style>
+@property --t{syntax:"<color>";inherits:true;initial-value:#f6cd56}@property --t2{syntax:"<color>";inherits:true;initial-value:#52bcb8}
+:root{color-scheme:dark;--bg:#0b0f14;--ink:#f3f6f7;--dim:#a9b5bc;--line:#ffffff1a;--card:#ffffff0e;--mk:#8f9da6;--win:#84e3ab;--lose:#ff9a8c;transition:--t .9s,--t2 .9s}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.45 Archivo,system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+.sky{position:absolute;inset:0 0 auto;height:1150px;z-index:-1;overflow:hidden;-webkit-mask:linear-gradient(#000 45%,#0000);mask:linear-gradient(#000 45%,#0000)}
+.sky::before,.sky::after{content:"";position:absolute;width:120vmax;height:120vmax;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--t) 62%,#0000),#0000);left:-45vmax;top:-62vmax;animation:a 22s ease-in-out infinite alternate}
+.sky::after{background:radial-gradient(closest-side,color-mix(in srgb,var(--t2) 46%,#0000),#0000);left:auto;right:-48vmax;top:-40vmax;animation-duration:30s;animation-direction:alternate-reverse}
+@keyframes a{to{transform:translate(9vmax,6vmax) scale(1.12)}}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,3vw,36px);font-weight:650;letter-spacing:-.02em;line-height:1.1}h2{font-size:18px;font-weight:650;line-height:1.2}
+.w{max-width:1320px;margin:auto;padding:0 20px}.dim{color:var(--dim)}small{font-size:13.5px}button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.demo{background:#ffd84d;color:#1c1600;padding:9px 20px;font-weight:700;text-align:center}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+nav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-block:20px 26px}nav b{font-weight:750;font-size:18px;display:flex;align-items:center;gap:10px}nav b::before{content:"";width:16px;height:16px;border-radius:50%;background:var(--t);box-shadow:0 0 18px var(--t)}
+.cta{background:#fff;color:#0b0f14;font-weight:700;text-decoration:none;padding:11px 18px;border-radius:99px}
+.intro{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:8px 30px;margin-bottom:20px}.intro .dim,.now .dim{color:#dbe3e6}
+.g{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}.c{background:var(--card);border:1px solid var(--line);border-radius:26px;padding:22px}
+.s3{grid-column:span 3}.s4{grid-column:span 4}.s5{grid-column:span 5}.s7{grid-column:span 7}.s8{grid-column:span 8}.s12{grid-column:span 12}
+@media(max-width:1000px){.s4,.s5,.s7,.s8{grid-column:span 12}.s3{grid-column:span 6}.g{gap:12px}.c{border-radius:22px;padding:18px}}
+.h{display:flex;justify-content:space-between;align-items:center;gap:12px}
+/* city */
+.now{display:flex;flex-direction:column}.now h2{font-size:24px}.arrows{display:flex;gap:8px}.arrows button{width:44px;height:44px;border-radius:50%;background:#ffffff14;font-size:18px}.arrows button:hover{background:#ffffff2b}
+.temp{font-size:clamp(118px,13vw,184px);font-weight:300;line-height:.9;letter-spacing:-.06em;margin:auto 0;padding:20px 0 12px}
+.pick{background:#0b0f1480;border-radius:18px;padding:15px 16px}.pick strong{display:block;font-size:20px;font-weight:650;margin:1px 0 12px}.meter{height:8px;border-radius:9px;background:#ffffff1f;position:relative}.meter i{position:absolute;inset:0 auto 0 0;border-radius:9px;background:var(--t)}.meter u{position:absolute;top:-4px;width:3px;height:16px;border-radius:3px;background:#fff}
+.ends{display:flex;justify-content:space-between;margin-top:9px;font-size:13.5px}
+/* map */
+.mapc{display:flex;flex-direction:column;justify-content:space-between;gap:10px}.map{position:relative;aspect-ratio:975/610;cursor:pointer;width:100%;max-width:820px;margin:auto}.map canvas{position:absolute;inset:0;width:100%;height:100%}
+.pin{position:absolute;transform:translate(-50%,-50%);pointer-events:none;text-align:center;font-weight:700;font-size:clamp(12px,1.2vw,15.5px);line-height:1}.pin span{display:block;background:#0b0f14d9;border-radius:99px;padding:4px 5px 4px 8px}.pin i{display:block;width:9px;height:9px;border-radius:50%;background:#0b0f14;margin:0 auto 3px;border:2px solid #fff}
+.pin.nolabel span{display:none}.pin.nolabel i{margin:0}.pin:not(.nolabel){z-index:1}.pin.on{z-index:2}.pin.on i{background:#fff;box-shadow:0 0 0 4px #0b0f14,0 0 0 7px #fff}.pin.on span{position:relative;top:6px;background:#fff;color:#0b0f14}
+.key{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:13.5px;color:var(--dim)}.key i{flex:0 0 130px;height:7px;border-radius:9px}
+/* strip */
+.strip{display:flex;gap:8px;overflow-x:auto;padding:12px;scrollbar-width:none}.strip::-webkit-scrollbar{display:none}.strip button{flex:1 0 auto;min-width:max-content;padding:11px 12px;border-radius:17px;text-align:center;font-size:13.5px;white-space:nowrap}.strip b{display:block;font-size:22px;font-weight:600;margin-bottom:7px;line-height:1.1}.strip i{display:block;width:26px;height:5px;border-radius:9px;margin:0 auto 8px;background:var(--c)}.strip button:hover{background:#ffffff12}.strip [aria-pressed=true]{background:#fff;color:#0b0f14}
+/* tiles and charts */
+.tile .v{font-size:clamp(30px,3.5vw,46px);font-weight:500;letter-spacing:-.03em;line-height:1.1;margin:12px 0 3px}
+.odds{display:flex;align-items:flex-end;gap:clamp(6px,1.4vw,18px);height:232px;margin-top:20px}.odds>div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;font-size:12.5px;line-height:1.2}.pair{display:flex;align-items:flex-end;justify-content:center;gap:4px;height:176px}.pair i{width:42%;max-width:26px;border-radius:8px 8px 3px 3px;background:var(--c);min-height:3px;position:relative;transition:height .5s cubic-bezier(.2,.8,.2,1)}.pair em{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font-style:normal;font-size:12px;padding-bottom:3px}
+.lb{min-height:46px;padding-top:9px;color:var(--dim)}.pk .lb{color:#fff;font-weight:700}.leg{display:flex;gap:14px;white-space:nowrap;font-size:13.5px;color:var(--dim)}.leg i{display:inline-block;width:10px;height:10px;border-radius:4px;background:var(--c);margin-right:6px}
+#line{display:block;width:100%;height:170px;margin-top:14px;overflow:visible}.days{display:grid;grid-template-columns:repeat(30,1fr);gap:4px;margin:16px 0 8px}.days i{height:18px;border-radius:5px;background:#ffffff14}.days .y{background:var(--t)}.days .n{background:var(--mk)}@media(max-width:600px){.days{gap:3px}.days i{border-radius:3px}}
+/* tables */
+.tabs{flex:none;display:flex;gap:4px;background:#ffffff12;border-radius:99px;padding:4px}.tabs button{flex:none;white-space:nowrap;padding:8px 14px;border-radius:99px;font-size:14px;min-height:38px}.tabs [aria-pressed=true]{background:#fff;color:#0b0f14;font-weight:650}
+table{width:100%;border-collapse:collapse;margin-top:12px}th{font-size:13.5px;font-weight:500;color:var(--dim)}td,th{text-align:left;padding:12px 10px 12px 0;border-bottom:1px solid var(--line)}tr:last-child td{border:0}#picks tbody tr{cursor:pointer}#picks tbody tr:hover td{color:#fff;background:#ffffff0a}td button{padding:0;font-weight:650;text-align:left}
+.chip{display:inline-block;min-width:46px;text-align:center;border-radius:10px;padding:5px 6px;font-weight:700;color:#0b0f14;background:var(--c)}.y{color:var(--win)}.n{color:var(--lose)}.r{text-align:right;padding-right:4px}
+@media(max-width:640px){.wide{display:none}table{font-size:14.5px}td,th{padding-right:9px}td.r,th.r{padding-left:6px;white-space:nowrap}.chip{min-width:40px}.tabs button{padding:8px 10px}}
+.say{font-size:clamp(20px,2vw,24px);font-weight:650;line-height:1.2;margin:2px 0 14px}.go{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:12px;border-radius:16px;background:#fff;color:#0b0f14;font-weight:650;text-decoration:none;text-align:center}.go:hover{background:#ffffffd9}.ten{display:grid;grid-template-columns:1.5fr 1fr;gap:10px;margin-top:14px;padding-top:13px;border-top:1px solid var(--line);font-size:14px}.ten b{display:block;font-size:19px;font-weight:650;line-height:1.25}.cmp{display:grid;gap:9px}.cmp div{display:grid;grid-template-columns:64px 1fr 42px;gap:10px;align-items:center}.cmp u{height:9px;border-radius:9px;background:#ffffff1c;text-decoration:none}.cmp i{display:block;height:100%;border-radius:9px;background:var(--c);transition:width .5s cubic-bezier(.2,.8,.2,1)}.cmp b{text-align:right;font-weight:650}
+.rec{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:14px 40px;align-items:center}.rec .v{font-size:clamp(32px,4vw,50px);font-weight:500;letter-spacing:-.03em;line-height:1.1;margin:4px 0}.rec .days{margin-top:0}@media(max-width:760px){.rec{grid-template-columns:1fr}}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 40px;margin-top:14px}.steps strong{display:block}@media(max-width:760px){.steps{grid-template-columns:1fr}}
+details>summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:18px;font-weight:650;min-height:30px}summary::-webkit-details-marker{display:none}summary::after{content:"+";font-size:26px;font-weight:400;line-height:1}details[open]>summary::after{content:"–"}details .in{margin-top:16px}.two{display:grid;grid-template-columns:1.3fr 1fr;gap:30px 44px}.two>div{overflow-x:auto}@media(max-width:1000px){.two{grid-template-columns:1fr}}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:20px}.tiles .v{font-size:clamp(24px,3vw,38px);font-weight:500;line-height:1.2}
+@media(min-width:1001px){.strip{display:none}}
+footer{padding-block:34px 50px;font-size:14.5px}footer p+p{margin-top:7px}
+</style></head><body>
+__BANNER__
+<div class="sky" aria-hidden="true"></div>
+<div class="w"><nav><b>__NAME__</b><span id="cta"></span></nav>
+<div class="intro"><div><h1 id="h1"></h1><p class="dim" id="sub" style="margin-top:8px;max-width:62ch"></p></div></div>
+<div class="g">
+<div class="c s4 now" id="panel" aria-live="polite"></div>
+<div class="c s8 mapc"><div class="map" id="map"><canvas id="cv" width="1950" height="1220" role="img" aria-label="Map of forecast high temperatures across the United States"></canvas></div><div class="key"><span id="lo"></span><i id="ramp"></i><span id="hi"></span><span>Colors between cities are estimated</span></div></div>
+<div class="c s12 strip" id="strip"></div>
+<div class="c s12 rec"><div><h2>Our record</h2><p class="v" id="rv"></p><p class="dim" id="rp"></p></div><div><div class="days" id="days" aria-hidden="true"></div><small class="dim" id="dl"></small></div></div>
+<div class="c s12"><h2>How it works</h2><div class="steps"><p><strong>1. We forecast the high</strong><span class="dim">We use the National Weather Service forecast for the exact spot each market measures, and allow for it being off by about 3°. That 3° is our estimate, and we're still testing it.</span></p><p><strong>2. We check the market</strong><span class="dim">People trade on the weather at Kalshi. Their prices show what they expect.</span></p><p><strong>3. We make a call</strong><span class="dim">If the odds look off, we say so. The next night we post whether we were right.</span></p></div></div>
+<details class="c s12" id="picks"><summary id="ph"></summary><div class="in"><table><thead><tr><th>High</th><th>City</th><th>Our call</th><th class="r">Us</th><th class="r">Market</th></tr></thead><tbody id="tb"></tbody></table><small class="dim" id="skip"></small></div></details>
+<details class="c s12"><summary id="ot"></summary><div class="in"><span class="leg"><span><i style="--c:var(--t)"></i>Us</span><span><i style="--c:var(--mk)"></i>Market</span></span><div class="odds" id="odds"></div><small class="dim">Percent chance of each high temperature.</small></div></details>
+<details class="c s12" id="full"><summary>Full results</summary><div class="in"><div class="tiles"><div><span class="dim">Our top range hit</span><p class="v" id="v0"></p></div><div><span class="dim">Market's top range hit</span><p class="v" id="v1"></p></div><div><span class="dim">Practice profit</span><p class="v" id="v3"></p></div></div><svg id="line" role="img" aria-label="Running practice profit by day"></svg><small class="dim">Running practice profit, one contract per pick, after fees. No real money.</small><div class="two" style="margin-top:28px"><div id="board"></div><div id="recent"></div></div></div></details>
+</div></div>
+<footer><div class="w dim"><p>Practice calls only. We don't trade real money on these, and this is not financial advice. The $10 examples are estimates: they use the price when this page was updated and include Kalshi's fee, and prices move. Trading on Kalshi can lose you money and is for adults 18 and over. <span id="ft"></span></p><p>Forecasts: National Weather Service. Prices and results: Kalshi. Not affiliated with either.</p></div></footer>
+<script>{
+const D=__DATA__,G=__GEO__,$=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const pct=x=>Math.round(x*100)+'%',c=x=>Math.round(x*100)+'¢',usd=x=>(x<0?'-':'+')+'$'+Math.abs(x).toFixed(2);
+const day=(s,o)=>new Date(s+'T12:00').toLocaleDateString('en-US',o||{weekday:'long',month:'long',day:'numeric'});
+const R=[[0,12,70,110],[20,30,122,160],[35,86,182,186],[48,178,214,150],[60,246,205,86],[72,245,143,62],[86,222,66,46],[104,150,22,40]];
+const col=t=>{t=Math.max(0,Math.min(104,t));let i=1;while(R[i][0]<t)i++;const a=R[i-1],b=R[i],k=(t-a[0])/(b[0]-a[0]);return[1,2,3].map(j=>a[j]+(b[j]-a[j])*k|0)};
+const rgb=t=>`rgb(${col(t)})`,T=D.today;let cur=Math.max(0,T.findIndex(x=>x.city==='Washington DC'));
+const side=x=>x.pick&&(x.pick.side==='YES'?x.pick.model:1-x.pick.model);
+const vis=t=>Math.max(26,Math.min(88,t)),gap=x=>x.pick?side(x)-x.pick.cost:-1;
+if(D.discord)$('cta').innerHTML=`<a class="cta" href="${esc(D.discord)}">Join the Discord</a>`;
+const SPOT={'Atlanta':'Hartsfield-Jackson Airport','Austin':'Austin-Bergstrom Airport','Boston':'Logan Airport','Chicago':'Midway Airport','Dallas':'DFW Airport','Denver':'Denver International Airport','Houston':'Hobby Airport','Las Vegas':'Harry Reid Airport','Los Angeles':'LAX Airport','Miami':'Miami International Airport','Minneapolis':'Minneapolis-St. Paul Airport','New Orleans':'Louis Armstrong Airport','New York':'Central Park','Oklahoma City':'Will Rogers Airport','Philadelphia':'Philadelphia International Airport','Phoenix':'Sky Harbor Airport','San Antonio':'San Antonio International Airport','San Francisco':'SFO Airport','Seattle':'Sea-Tac Airport','Washington DC':'Reagan National Airport'},odds=p=>p.side==='YES'?p.model:1-p.model,call=p=>esc(odds(p)<.5?`Long shot: ${p.side==='YES'?'':'not '}${p.range}`:p.side==='YES'?`It will be ${p.range}`:`It won't be ${p.range}`),short=p=>esc(`${p.side==='YES'?'':'Not '}${p.range}${odds(p)<.5?' (long shot)':''}`),win=c=>10/(c+D.fee*c*(1-c))-10,cash=x=>'$'+(x<100?x.toFixed(2):Math.round(x)),link=t=>'https://kalshi.com/markets/'+t.event.split('-')[0]+'/high/'+t.event,test=T.length&&!D.demo&&T[0].date<D.start;
+$('h1').textContent=T.length?`How warm will it get ${day(T[0].date,{weekday:'long'})}?`:'The next forecast lands this evening';
+$('sub').textContent=`Tap a city to see our forecast, and whether the betting market agrees.${test?' This is a test run, so it won\'t count on our record.':''}`;
+// map
+if(T.length){
+ const cv=$('cv'),x=cv.getContext('2d'),W=325,H=204,o=document.createElement('canvas');o.width=W;o.height=H;const q=o.getContext('2d'),im=q.createImageData(W,H),F=new Float32Array(W*H);
+ const P=T.map(t=>[G.xy[t.city][0]/3,G.xy[t.city][1]/3,t.f]);
+ for(let j=0;j<H;j++)for(let i=0;i<W;i++){let s=0,w=0;for(const[a,b,t]of P){const d=(i-a)*(i-a)+(j-b)*(j-b)+30,k=1/(d*Math.sqrt(d));s+=k*t;w+=k}const t=s/w,n=j*W+i;F[n]=t;const z=col(t);im.data.set([z[0],z[1],z[2],255],n*4)}
+ q.putImageData(im,0,0);x.scale(2,2);const land=new Path2D(G.land);x.save();x.clip(land);x.imageSmoothingQuality='high';x.drawImage(o,0,0,975,612);
+ x.strokeStyle='#0b0f1455';x.lineWidth=1.1;x.beginPath();
+ for(let L=0;L<=110;L+=5)for(let j=0;j<H-1;j++)for(let i=0;i<W-1;i++){const a=F[j*W+i],b=F[j*W+i+1],d=F[(j+1)*W+i],e=F[(j+1)*W+i+1],p=[];const f=(u,v,A,B,C,E)=>{if((u<L)!==(v<L)){const k=(L-u)/(v-u);p.push([(A+(C-A)*k+.5)*3,(B+(E-B)*k+.5)*3])}};f(a,b,i,j,i+1,j);f(b,e,i+1,j,i+1,j+1);f(d,e,i,j+1,i+1,j+1);f(a,d,i,j,i,j+1);if(p.length>1){x.moveTo(...p[0]);x.lineTo(...p[1])}}
+ x.stroke();x.strokeStyle='#ffffff4d';x.lineWidth=.8;x.stroke(new Path2D(G.lines));x.restore();x.strokeStyle='#ffffffb0';x.lineWidth=1.6;x.stroke(land);
+ $('map').insertAdjacentHTML('beforeend',T.map((t,i)=>`<div class="pin" data-i="${i}" style="left:${G.xy[t.city][0]/9.75}%;top:${G.xy[t.city][1]/6.1}%"><i></i><span>${Math.round(t.f)}°</span></div>`).join(''));
+ $('map').onclick=e=>{const b=$('map').getBoundingClientRect(),a=(e.clientX-b.left)/b.width*975,d=(e.clientY-b.top)/b.height*610;let m=1e9,k=cur;T.forEach((t,i)=>{const[u,v]=G.xy[t.city],z=(u-a)**2+(v-d)**2;if(z<m){m=z;k=i}});show(k)};
+ const fs=T.map(t=>t.f),lo=Math.min(...fs),hi=Math.max(...fs);$('lo').textContent=Math.round(lo)+'°';$('hi').textContent=Math.round(hi)+'°';$('ramp').style.background=`linear-gradient(90deg,${[0,.25,.5,.75,1].map(k=>rgb(lo+(hi-lo)*k))})`;
+ new ResizeObserver(fit).observe($('map'));
+}
+function fit(){const keep=[],ps=[...document.querySelectorAll('.pin')];ps.sort((a,b)=>b.classList.contains('on')-a.classList.contains('on'));for(const p of ps){p.classList.remove('nolabel');const r=p.getBoundingClientRect();if(keep.some(k=>r.left<k.right+3&&r.right>k.left-3&&r.top<k.bottom+1&&r.bottom>k.top-1))p.classList.add('nolabel');keep.push(p.getBoundingClientRect())}}
+function show(i){cur=(i+T.length)%T.length;const t=T[cur],p=t.pick,mx=Math.max(...t.rows.flatMap(r=>[r.model,r.market])),R0=document.documentElement.style;
+ R0.setProperty('--t',rgb(vis(t.f)));R0.setProperty('--t2',rgb(vis(t.f>52?t.f-24:t.f+26)));
+ $('panel').innerHTML=`<div class="h"><div><h2>${esc(t.city)}</h2><span class="dim">Forecast high</span></div><div class="arrows"><button id="pv" aria-label="Previous city">←</button><button id="nx" aria-label="Next city">→</button></div></div><div class="temp">${Math.round(t.f)}°</div><div class="pick">${p?`<span class="dim">Our call for ${day(t.date,{month:'short',day:'numeric'})}</span><p class="say" style="margin-bottom:6px">${call(p)}</p><p class="dim" style="font-size:14.5px;margin-bottom:14px">You win if the official high at ${esc(SPOT[t.city]||t.city)} is ${p.side==='YES'?'':'anything except '}${esc(p.range)}.</p><div class="cmp"><div><span>Us</span><u><i style="--c:var(--t);width:${side(t)*100}%"></i></u><b>${pct(side(t))}</b></div><div><span>Market</span><u><i style="--c:var(--mk);width:${p.cost*100}%"></i></u><b>${pct(p.cost)}</b></div></div>${odds(p)<.5?`<small class="dim" style="display:block;margin-top:9px">Probably won't happen, but we think it's likelier than the market does.</small>`:''}<div class="ten"><div><span class="dim">On Kalshi</span><b>${p.side==='YES'?'Yes':'No'} on ${esc(p.range)}</b></div><div><span class="dim">$10 could win</span><b class="y">${cash(win(p.cost))}</b></div></div>`:`<span class="dim">Our call</span><p class="say" style="margin-bottom:0">No call. We agree with the market.</p>`}</div>${t.event?`<a class="go" href="${esc(link(t))}" target="_blank" rel="noopener">See ${esc(t.city)} on Kalshi ↗</a>`:''}`;
+ $('ot').textContent=`All the odds for ${t.city}`;
+ $('odds').innerHTML=t.rows.map(r=>`<div class="${p&&p.range===r.range?'pk':''}"><div class="pair"><i style="--c:var(--t);height:${r.model/mx*88}%"><em>${Math.round(r.model*100)}</em></i><i style="--c:var(--mk);height:${r.market/mx*88}%"><em>${Math.round(r.market*100)}</em></i></div><div class="lb">${esc(r.range)}</div></div>`).join('');
+ $('pv').onclick=()=>{show(cur-1);$('pv').focus()};$('nx').onclick=()=>{show(cur+1);$('nx').focus()};
+ document.querySelectorAll('.pin').forEach(e=>e.classList.toggle('on',+e.dataset.i===cur));
+ document.querySelectorAll('#strip button').forEach((e,k)=>{e.setAttribute('aria-pressed',k===cur);if(k===cur){const s=$('strip');s.scrollTo({left:e.offsetLeft-s.offsetLeft-s.clientWidth/2+e.clientWidth/2,behavior:'smooth'})}});fit()}
+$('strip').innerHTML=T.map((t,i)=>`<button data-i="${i}"><i style="--c:${rgb(vis(t.f))}"></i><b>${Math.round(t.f)}°</b>${esc(t.city)}</button>`).join('');
+$('strip').onclick=e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)};
+if(T.length)show(cur);else['panel','strip','picks'].forEach(i=>$(i).hidden=true);
+// score
+const S=D.score,N=D.daily.length,won=D.daily.filter(d=>d.model<d.market).length;
+$('v0').textContent=S.days?pct(S.model_right/S.days):'–';$('v1').textContent=S.days?pct(S.market_right/S.days):'–';$('v3').textContent=S.picks?usd(S.profit):'–';
+$('rv').textContent=S.picks?`${S.wins} of ${S.picks} right`:`Starts ${day(D.start,{month:'long',day:'numeric'})}`;
+$('rp').textContent=!N?`Check back after ${D.enough} days to see if we're any good.`:(S.model<S.market?'So far, we\'re ahead of the market.':'So far, the market is beating us.')+(N<D.enough?` It's only day ${N}, so don't trust it yet.`:'');
+if(!S.picks)$('full').hidden=true;
+$('days').innerHTML=Array.from({length:Math.max(30,Math.ceil(N/30)*30)},(_,i)=>{const d=D.daily[i];return`<i class="${d?d.model<d.market?'y':'n':''}"></i>`}).join('');
+$('dl').textContent=N?'One block per day. Colored: we were closer. Gray: the market was closer.':'One block per day. They fill in as results come in.';
+function line(){const s=$('line'),w=s.clientWidth,h=170;if(w<80)return;let a=0;const v=[0,...D.daily.map(d=>a+=d.profit)],n=Math.max(30,v.length-1),lo=Math.min(-1,...v),hi=Math.max(1,...v),X=i=>i/n*(w-58),Y=k=>10+(hi-k)/(hi-lo)*(h-20),pt=v.map((k,i)=>`${X(i).toFixed(1)},${Y(k).toFixed(1)}`),e=v.length-1;
+ s.innerHTML=`<defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--t)" stop-opacity=".4"/><stop offset="1" stop-color="var(--t)" stop-opacity="0"/></linearGradient></defs><line x1="0" x2="${w}" y1="${Y(0)}" y2="${Y(0)}" stroke="#fff" stroke-opacity=".28" stroke-dasharray="3 6"/>`+(e?`<path d="M0,${h}L${pt.join('L')}L${X(e)},${h}Z" fill="url(#f)"/><polyline points="${pt.join(' ')}" fill="none" stroke="var(--t)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(e)}" cy="${Y(v[e])}" r="6" fill="#fff"/><text x="${X(e)+13}" y="${Y(v[e])+5}" fill="#fff" font-size="15" font-weight="650">${usd(v[e])}</text>`:`<circle cx="6" cy="${Y(0)}" r="6" fill="#fff"/><text x="20" y="${Y(0)-12}" fill="#fff" font-size="15" font-weight="650">$0.00</text>`)}
+new ResizeObserver(line).observe($('line'));
+// picks
+const n=T.filter(t=>t.pick).length;$('ph').textContent=`See all ${T.length} cities`;
+function rows(k){$('tb').innerHTML=T.map((t,i)=>[t,i]).sort((a,b)=>k==='gap'?gap(b[0])-gap(a[0]):0).map(([t,i])=>`<tr data-i="${i}"><td><span class="chip" style="--c:${rgb(vis(t.f))}">${Math.round(t.f)}°</span></td><td><button>${esc(t.city)}</button></td>${t.pick?`<td>${short(t.pick)}</td><td class="r">${pct(side(t))}</td><td class="r">${pct(t.pick.cost)}</td>`:`<td class="dim">No call</td><td></td><td></td>`}</tr>`).join('')}
+rows('city');
+$('tb').onclick=e=>{const r=e.target.closest('tr');if(r){show(+r.dataset.i);$('panel').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'center'})}};
+$('skip').textContent=D.skipped.length?'Missing tonight: '+D.skipped.map(s=>s[0]).join(', ')+'.':'';
+if(D.board.length)$('board').innerHTML=`<h2>By city</h2><table><tr><th>City</th><th>Us</th><th>Market</th><th>Calls right</th><th class="r">Profit</th></tr>${D.board.map(b=>`<tr><td><strong>${esc(b.city)}</strong></td><td>${pct(b.model_right/b.days)} <small class="dim wide">${b.model_right}/${b.days}</small></td><td>${pct(b.market_right/b.days)}</td><td>${b.wins}/${b.picks}</td><td class="r ${b.profit<0?'n':'y'}">${usd(b.profit)}</td></tr>`).join('')}</table>`;else $('board').remove();
+if(D.recent.length)$('recent').innerHTML=`<h2>Latest results</h2><table><tr><th>Day</th><th>City</th><th>Call</th><th class="r">Result</th></tr>${D.recent.slice(0,20).map(r=>`<tr><td class="dim">${day(r.date,{month:'short',day:'numeric'})}</td><td>${esc(r.city)}</td><td>${r.pick==='YES'?'':'Not '}${esc(r.range)}</td><td class="r ${r.profit>0?'y':'n'}">${usd(r.profit)}</td></tr>`).join('')}</table>`;else $('recent').remove();
+$('ft').textContent=`Updated ${D.updated}.`;
+}</script></body></html>
+'''
 
 
 if __name__ == "__main__":
