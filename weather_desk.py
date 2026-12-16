@@ -38,6 +38,8 @@ MAX_GAP = 0.35                   # if we are further than this from the market, 
 MIN_CHANCE = 0.50                # never call something we think probably won't happen
 FEE_RATE = 0.07                  # check Kalshi's current fee schedule
 SCORE_FROM = "2026-12-16"        # first scored day
+SAFE_CHANCE = 0.85               # safe picks: our odds must be at least this
+SAFE_PRICE = (0.80, 0.90, 0.97)  # safe from 80 to 90 cents, mini safe from 90 to 97 cents
 LEARN_DAYS = 14                  # full days of real temperatures before a city corrects itself
 ENOUGH_DAYS = 30                 # fewer graded days than this is marked "too early"
 # ---------------------------------------------
@@ -48,7 +50,7 @@ IEM = "https://mesonet.agron.iastate.edu/api/1"   # serves the National Blend of
 HERE = Path(__file__).resolve().parent
 LOG, REPORT = HERE / "weather_log.csv", HERE / "report.html"
 HOURS = HERE / "hourly_log.csv"   # what each source said, hour by hour, and what really happened
-FIELDS = ["date", "city", "ticker", "range", "forecast", "spread", "model", "market", "pick", "cost", "result", "profit"]
+FIELDS = ["date", "city", "ticker", "range", "forecast", "spread", "model", "market", "pick", "cost", "result", "profit", "safe", "safe_cost"]
 
 
 def get(url):
@@ -102,7 +104,7 @@ def fee(p):
 
 
 def analyse(markets, mean, day, city, spread=SPREAD):
-    rows, best = [], None
+    rows, best, sure = [], None, None
     likeliest = max(markets, key=lambda m: probability(m, mean, spread))["ticker"]
     for m in markets:
         bid, ask = price(m, "yes_bid"), price(m, "yes_ask")
@@ -110,9 +112,15 @@ def analyse(markets, mean, day, city, spread=SPREAD):
             raise ValueError("Kalshi's price fields look different from what this script expects.")
         p = probability(m, mean, spread)
         row = dict(date=day, city=city, ticker=m["ticker"], range=label(m), forecast=mean, spread=spread, model=p,
-                   market=(bid + ask) / 2, pick="", cost="", result="", profit="")
+                   market=(bid + ask) / 2, pick="", cost="", result="", profit="", safe="", safe_cost="")
         row["_sort"] = float(m["floor_strike"] if m.get("floor_strike") is not None else -999)
         rows.append(row)
+        for side, cost, chance in (("YES", ask, p), ("NO", 1 - bid, 1 - p)):
+            # both we and the market think it's very likely, and the price still leaves something
+            if SAFE_PRICE[0] <= cost <= SAFE_PRICE[2] and chance >= SAFE_CHANCE and not (side == "NO" and m["ticker"] == likeliest):
+                worth = chance - cost - fee(cost)
+                if worth > 0 and (sure is None or min(chance, cost) > sure[0]):
+                    sure = (min(chance, cost), row, side, cost)
         for side, cost, chance in (("YES", ask, p), ("NO", 1 - bid, 1 - p)):
             if side == "NO" and m["ticker"] == likeliest:
                 continue                           # never bet against our own best guess
@@ -125,6 +133,8 @@ def analyse(markets, mean, day, city, spread=SPREAD):
         r["market"] /= total                       # make the market's odds add to 100%
     if best:
         best[1]["pick"], best[1]["cost"] = best[2], best[3]
+    if sure and not (best and best[1] is sure[1]):
+        sure[1]["safe"], sure[1]["safe_cost"] = sure[2], sure[3]
     rows.sort(key=lambda r: r.pop("_sort"))
     return rows
 
@@ -175,7 +185,7 @@ def forecast(city, day):
         t = datetime.fromisoformat(p["startTime"]).astimezone(zone)
         if t.date() == day and (t.hour < 7 or t.hour >= 19):
             night.append(float(p["temperature"]))
-    overnight = bool(night) and max(night) >= mean - 1
+    overnight = bool(night) and max(night) >= mean - 2
     if night and max(night) > mean:
         mean, spread = max(night), max(spread, 2.0)
     return round(mean, 1), round(spread, 2), overnight
@@ -194,7 +204,7 @@ def scan(city):
     rows = analyse(markets, mean, tomorrow.isoformat(), city, spread)
     if overnight:                        # a high around midnight is too hard to call, so no bet
         for row in rows:
-            row["pick"], row["cost"] = "", ""
+            row["pick"] = row["cost"] = row["safe"] = row["safe_cost"] = ""
     return rows
 
 
@@ -370,7 +380,9 @@ def live(rows, book, hours):
         else:
             odds.append(at_most(n[-1]) - at_most(n[0] - 1))
     pick = next((i for i, r in enumerate(rows) if r["pick"]), None)
-    return dict(hour=now, so_far=round(so_far, 1), high=round(max(so_far, rest), 1),
+    sure = next((i for i, r in enumerate(rows) if r["safe"]), None)
+    return dict(safe=None if sure is None else odds[sure] if rows[sure]["safe"] == "YES" else 1 - odds[sure],
+                hour=now, so_far=round(so_far, 1), high=round(max(so_far, rest), 1),
                 pick=None if pick is None else odds[pick] if rows[pick]["pick"] == "YES" else 1 - odds[pick])
 
 
@@ -401,6 +413,13 @@ def full_days(book):
         if src == "actual" and sum(x is not None for x in v["hours"]) >= 22:
             n[c] = n.get(c, 0) + 1
     return max(n.values(), default=0)
+
+
+def safe_record(log):
+    """Safe picks are graded on their own, so easy wins never pad the main record."""
+    done = [r for r in log if r["safe"] and r["result"]]
+    won = [r["safe"].lower() == r["result"] for r in done]
+    return dict(n=len(done), wins=sum(won), profit=sum((1 if w else 0) - r["safe_cost"] - fee(r["safe_cost"]) for w, r in zip(won, done)))
 
 
 def previous(log, current, book):
@@ -456,7 +475,8 @@ def load_log():
         rows = list(csv.DictReader(f))
     for r in rows:
         r["city"] = r.get("city") or "New York"      # logs from the one-city version
-        for k in ("forecast", "spread", "model", "market", "cost", "profit"):
+        r["safe"] = r.get("safe") or ""
+        for k in ("forecast", "spread", "model", "market", "cost", "profit", "safe_cost"):
             r[k] = float(r[k]) if r.get(k) not in (None, "") else ""
     return rows
 
@@ -524,7 +544,9 @@ def report(today, log, skipped, demo=False, hours=None, book=None):
     for (city, day), rows in group(today).items():
         live_day = demo or day >= SCORE_FROM          # no calls or links for the test run
         p = next((r for r in rows if r["pick"] and live_day), None)
-        cities.append(dict(city=city, date=day, f=rows[0]["forecast"],
+        f = next((r for r in rows if r["safe"] and live_day), None)
+        cities.append(dict(safe=f and dict(side=f["safe"], range=f["range"], cost=f["safe_cost"], model=f["model"], mini=f["safe_cost"] >= SAFE_PRICE[1]),
+                           city=city, date=day, f=rows[0]["forecast"],
                            event="" if demo or not live_day else rows[0]["ticker"].rsplit("-", 1)[0].lower(),
                            live=live(rows, book, hours or {}) if book and live_day else None,
                            rows=[dict(range=r["range"], model=r["model"], market=r["market"]) for r in rows],
@@ -535,7 +557,7 @@ def report(today, log, skipped, demo=False, hours=None, book=None):
     data = dict(today=sorted(cities, key=lambda c: c["city"]), score=score(log), daily=[d for d in daily if d["days"]],
                 board=[b for b in board if b["days"]], skipped=skipped, start=SCORE_FROM, enough=ENOUGH_DAYS, demo=demo,
                 recent=[{k: r[k] for k in ("date", "city", "pick", "range", "profit")} for r in graded[:30]],
-                discord=DISCORD, fee=FEE_RATE, hours=hours or {}, prev=previous(log, max((r["date"] for r in today), default=""), book), learned=full_days(book) if book else 0, need=LEARN_DAYS, board2=leaderboard(book, log) if book else [], updated=f"{now:%B} {now.day}, {now:%I:%M %p} EST")
+                discord=DISCORD, fee=FEE_RATE, hours=hours or {}, safe=safe_record(log), prev=previous(log, max((r["date"] for r in today), default=""), book), learned=full_days(book) if book else 0, need=LEARN_DAYS, board2=leaderboard(book, log) if book else [], updated=f"{now:%B} {now.day}, {now:%I:%M %p} EST")
     page = PAGE.replace("__NAME__", html.escape(NAME))
     page = page.replace("__BANNER__", '<p class="demo">Demo: every number on this page is made up.</p>' if demo else "")
     return page.replace("__GEO__", GEO).replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
@@ -664,7 +686,7 @@ nav{display:flex;justify-content:space-between;align-items:center;gap:16px;paddi
 table{width:100%;border-collapse:collapse;margin-top:12px}th{font-size:13.5px;font-weight:500;color:var(--dim)}td,th{text-align:left;padding:12px 10px 12px 0;border-bottom:1px solid var(--line)}tr:last-child td{border:0}#picks tbody tr{cursor:pointer}#picks tbody tr:hover td{color:#fff;background:#ffffff0a}td button{padding:0;font-weight:650;text-align:left}
 .chip{display:inline-block;min-width:46px;text-align:center;border-radius:10px;padding:5px 6px;font-weight:700;color:#0b0706;background:var(--c)}.y{color:var(--win)}.n{color:var(--lose)}.r{text-align:right;padding-right:4px}
 @media(max-width:640px){.wide{display:none}table{font-size:14.5px}td,th{padding-right:9px}td.r,th.r{padding-left:6px;white-space:nowrap}.chip{min-width:40px}.tabs button{padding:8px 10px}}
-.say{font-size:clamp(20px,2vw,24px);font-weight:650;line-height:1.2;margin:2px 0 14px}.go{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:12px;border-radius:16px;background:#fff;color:#0b0706;font-weight:650;text-decoration:none;text-align:center}.go:hover{background:#ffffffd9}.risk{--c:#84e3ab;margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}.r1{--c:#f6cd56}.r2{--c:#ffa15c}.r3{--c:#ff8072}.risk>div:first-child{display:flex;justify-content:space-between}.risk b{color:var(--c);font-weight:650}.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:8px 0}.seg i{height:8px;border-radius:9px;background:#ffffff1c}.r0 i:nth-child(-n+1),.r1 i:nth-child(-n+2),.r2 i:nth-child(-n+3),.r3 i{background:var(--c)}.src{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0 6px}.src div{border-left:4px solid var(--c);padding:2px 0 2px 11px;font-size:14px;line-height:1.3}.src b{display:block;font-size:24px;font-weight:600;line-height:1.2}#hc{display:block;width:100%;height:270px;touch-action:pan-y;cursor:crosshair}@media(max-width:600px){.src{grid-template-columns:1fr 1fr}}.facts{margin-left:auto;font-size:14px;color:#e9dcd5;white-space:nowrap}nav .facts b{display:inline;font-size:14px;font-weight:650}nav .facts b::before{display:none}nav #cta:empty{display:none}.pitch summary{font-size:clamp(24px,2.8vw,34px);letter-spacing:-.02em}.pitch>div{display:grid;grid-template-columns:repeat(4,1fr);gap:18px 34px;margin-top:20px}.pitch strong{display:block;margin-bottom:2px}@media(max-width:1000px){.pitch>div{grid-template-columns:1fr 1fr}}@media(max-width:560px){.pitch>div{grid-template-columns:1fr}.facts{font-size:13px}.facts .xl{display:none}}.tx{display:grid;grid-template-columns:50px 1fr auto;gap:13px;align-items:center;width:100%;text-align:left;padding:11px 16px 11px 11px;border-radius:18px;margin-top:8px;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 34%,#17100e),#17100e 85%)}.tx:hover{background:linear-gradient(90deg,color-mix(in srgb,var(--c) 50%,#17100e),#1e1512 85%)}.tx u{text-decoration:none;display:grid;place-items:center;width:50px;height:50px;border-radius:50%;background:#0b0706;font-weight:650;font-size:17px}.tx strong{display:block;font-weight:650}.tx span{font-size:14.5px}.tx em{font-style:normal;text-align:right;font-weight:650;color:var(--c)}.tx em small{display:block;color:var(--dim);font-weight:400}.txs{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:0 14px}.lv{margin-top:14px;padding:11px 13px;border-radius:14px;background:#ffffff12}.lv>div{display:flex;justify-content:space-between;gap:10px}.lv b,.lv div>span{white-space:nowrap}.lv b{font-weight:650}.lv span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#4fe08d;margin-right:7px;animation:bl 1.6s infinite}@keyframes bl{50%{opacity:.25}}.lb2{display:grid;grid-template-columns:150px 1fr 120px;gap:12px;align-items:center;padding:9px 0;font-size:15px}.lb2 i{display:block;height:10px;border-radius:9px;background:var(--t)}.lb2 span:last-child{text-align:right}@media(max-width:560px){.lb2{grid-template-columns:118px 1fr 92px;font-size:14px}}.c[hidden]{display:none}.bet{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:clamp(27px,2.5vw,33px);font-weight:700;letter-spacing:-.02em;line-height:1.1;margin:8px 0 10px}.bet b{background:var(--t);color:#140b08;border-radius:13px;padding:5px 14px 6px;font-weight:800}.tip{font-size:14px;text-align:center;margin-top:10px;color:#f4e6de}.yn{display:inline-block;background:var(--c);color:#140b08;border-radius:7px;padding:1px 8px;font-weight:750;font-size:14px;margin-right:7px}.sbar{display:flex;gap:4px;margin:12px 0 10px}.sbar i{height:12px;flex:var(--n);border-radius:9px;background:var(--c);box-shadow:0 0 14px color-mix(in srgb,var(--c) 50%,#0000)}.sleg{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:15px;margin-bottom:6px}.sleg b{color:var(--c);font-size:19px;font-weight:700;margin-right:5px}.tx[disabled],div.tx{cursor:default}.ten{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;padding-top:13px;border-top:1px solid var(--line);font-size:14px}.ten b{display:block;font-size:19px;font-weight:650;line-height:1.25}.cmp{display:grid;gap:9px}.cmp div{display:grid;grid-template-columns:64px 1fr 42px;gap:10px;align-items:center}.cmp u{height:9px;border-radius:9px;background:#ffffff1c;text-decoration:none}.cmp i{display:block;height:100%;border-radius:9px;background:var(--c);transition:width .5s cubic-bezier(.2,.8,.2,1)}.cmp b{text-align:right;font-weight:650}
+.say{font-size:clamp(20px,2vw,24px);font-weight:650;line-height:1.2;margin:2px 0 14px}.go{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:12px;border-radius:16px;background:#fff;color:#0b0706;font-weight:650;text-decoration:none;text-align:center}.go:hover{background:#ffffffd9}.risk{--c:#84e3ab;margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}.r1{--c:#f6cd56}.r2{--c:#ffa15c}.r3{--c:#ff8072}.risk>div:first-child{display:flex;justify-content:space-between}.risk b{color:var(--c);font-weight:650}.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:8px 0}.seg i{height:8px;border-radius:9px;background:#ffffff1c}.r0 i:nth-child(-n+1),.r1 i:nth-child(-n+2),.r2 i:nth-child(-n+3),.r3 i{background:var(--c)}.src{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0 6px}.src div{border-left:4px solid var(--c);padding:2px 0 2px 11px;font-size:14px;line-height:1.3}.src b{display:block;font-size:24px;font-weight:600;line-height:1.2}#hc{display:block;width:100%;height:270px;touch-action:pan-y;cursor:crosshair}@media(max-width:600px){.src{grid-template-columns:1fr 1fr}}.facts{margin-left:auto;font-size:14px;color:#e9dcd5;white-space:nowrap}nav .facts b{display:inline;font-size:14px;font-weight:650}nav .facts b::before{display:none}nav #cta:empty{display:none}.pitch summary{font-size:clamp(24px,2.8vw,34px);letter-spacing:-.02em}.pitch>div{display:grid;grid-template-columns:repeat(4,1fr);gap:18px 34px;margin-top:20px}.pitch strong{display:block;margin-bottom:2px}@media(max-width:1000px){.pitch>div{grid-template-columns:1fr 1fr}}@media(max-width:560px){.pitch>div{grid-template-columns:1fr}.facts{font-size:13px}.facts .xl{display:none}}.tx{display:grid;grid-template-columns:50px 1fr auto;gap:13px;align-items:center;width:100%;text-align:left;padding:11px 16px 11px 11px;border-radius:18px;margin-top:8px;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 34%,#17100e),#17100e 85%)}.tx:hover{background:linear-gradient(90deg,color-mix(in srgb,var(--c) 50%,#17100e),#1e1512 85%)}.tx u{text-decoration:none;display:grid;place-items:center;width:50px;height:50px;border-radius:50%;background:#0b0706;font-weight:650;font-size:17px}.tx strong{display:block;font-weight:650}.tx span{font-size:14.5px}.tx em{font-style:normal;text-align:right;font-weight:650;color:var(--c)}.tx em small{display:block;color:var(--dim);font-weight:400}.txs{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:0 14px}.lv{margin-top:14px;padding:11px 13px;border-radius:14px;background:#ffffff12}.lv>div{display:flex;justify-content:space-between;gap:10px}.lv b,.lv div>span{white-space:nowrap}.lv b{font-weight:650}.lv span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#4fe08d;margin-right:7px;animation:bl 1.6s infinite}@keyframes bl{50%{opacity:.25}}.lb2{display:grid;grid-template-columns:150px 1fr 120px;gap:12px;align-items:center;padding:9px 0;font-size:15px}.lb2 i{display:block;height:10px;border-radius:9px;background:var(--t)}.lb2 span:last-child{text-align:right}@media(max-width:560px){.lb2{grid-template-columns:118px 1fr 92px;font-size:14px}}.c[hidden]{display:none}.bet{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:clamp(27px,2.5vw,33px);font-weight:700;letter-spacing:-.02em;line-height:1.1;margin:8px 0 10px}.bet b{background:var(--t);color:#140b08;border-radius:13px;padding:5px 14px 6px;font-weight:800}.tip{font-size:14px;text-align:center;margin-top:10px;color:#f4e6de}.yn{display:inline-block;background:var(--c);color:#140b08;border-radius:7px;padding:1px 8px;font-weight:750;font-size:14px;margin-right:7px}.sbar{display:flex;gap:4px;margin:12px 0 10px}.sbar i{height:12px;flex:var(--n);border-radius:9px;background:var(--c);box-shadow:0 0 14px color-mix(in srgb,var(--c) 50%,#0000)}.sleg{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:15px;margin-bottom:6px}.sleg b{color:var(--c);font-size:19px;font-weight:700;margin-right:5px}.tx[disabled],div.tx{cursor:default}.lvl{margin:18px 0 0;font-weight:650;font-size:16.5px}.lvl small{display:block;font-weight:400;color:var(--dim);font-size:14px}.ten{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;padding-top:13px;border-top:1px solid var(--line);font-size:14px}.ten b{display:block;font-size:19px;font-weight:650;line-height:1.25}.cmp{display:grid;gap:9px}.cmp div{display:grid;grid-template-columns:64px 1fr 42px;gap:10px;align-items:center}.cmp u{height:9px;border-radius:9px;background:#ffffff1c;text-decoration:none}.cmp i{display:block;height:100%;border-radius:9px;background:var(--c);transition:width .5s cubic-bezier(.2,.8,.2,1)}.cmp b{text-align:right;font-weight:650}
 .rec{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:14px 40px;align-items:center}.rec .v{font-size:clamp(32px,4vw,50px);font-weight:500;letter-spacing:-.03em;line-height:1.1;margin:4px 0}.rec .days{margin-top:0}@media(max-width:760px){.rec{grid-template-columns:1fr}}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 40px;margin-top:14px}.steps strong{display:block}@media(max-width:760px){.steps{grid-template-columns:1fr}}
 details>summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:18px;font-weight:650;min-height:30px}summary::-webkit-details-marker{display:none}summary::after{content:"+";font-size:26px;font-weight:400;line-height:1}details[open]>summary::after{content:"–"}details .in{margin-top:16px}.two{display:grid;grid-template-columns:1.3fr 1fr;gap:30px 44px}.two>div{overflow-x:auto}@media(max-width:1000px){.two{grid-template-columns:1fr}}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:20px}.tiles .v{font-size:clamp(24px,3vw,38px);font-weight:500;line-height:1.2}
@@ -688,6 +710,7 @@ __BANNER__
 <div class="c s8 mapc"><div class="map" id="map"><svg viewBox="0 0 975 610" id="usa" role="img" aria-label="Map of the United States. States glow by how risky our call is."></svg></div><div><div class="key" id="key"></div><p class="keyn" id="keyn" style="margin-top:8px"></p></div></div>
 <div class="c s12 strip" id="strip"></div>
 <div class="c s12" id="picks"><h2 id="ph"></h2><p class="dim" style="margin:3px 0 6px;font-size:14.5px">Lowest risk first. Wins are for a $10 bet. These are practice picks while we build a record.</p><div id="sb"></div><div class="txs" id="tb"></div><p class="dim" id="sk" style="margin-top:14px;font-size:14.5px"></p><small class="dim" id="skip"></small></div>
+<div class="c s12" id="safe"><h2>Safer picks</h2><p class="dim" id="sfr" style="margin:3px 0 4px;font-size:14.5px"></p><div id="sfl"></div></div>
 <div class="c s12" id="prev"><h2 id="pvh"></h2><div id="pvs"></div><div class="txs" id="pvb"></div></div>
 <div class="c s12" id="hr"><div class="h"><h2 id="hh"></h2><span class="dim" id="hd" style="font-size:14.5px"></span></div><div class="src" id="src"></div><svg id="hc" role="img" aria-label="Hourly temperature from each source"></svg><p class="dim" id="hn" style="font-size:14px;margin-top:8px"></p></div>
 <div class="c s12 rec"><div><h2>Our record</h2><p class="v" id="rv"></p><p class="dim" id="rp"></p></div><div><div class="days" id="days" aria-hidden="true"></div><small class="dim" id="dl"></small></div></div>
@@ -772,6 +795,10 @@ $('tb').innerHTML=T.map((t,i)=>[t,i]).filter(x=>x[0].pick).sort((a,b)=>risk(a[0]
 const SC=x=>x>=.65?0:x>=.35?1:2,SN=['looking good','toss-up','in trouble'],SH=['#4fe08d','#ffd04d','#ff5a48'],score3=(v,names=SN)=>{const n=[0,1,2].map(k=>v.filter(x=>x===k).length);return`<div class="sbar">${n.map((m,k)=>m?`<i style="--c:${SH[k]};--n:${m}"></i>`:'').join('')}</div><div class="sleg">${n.map((m,k)=>m?`<span style="--c:${SH[k]}"><b>${m}</b>${names[k]}${k===1&&m>1?'s':''}</span>`:'').join('')}</div>`};
 {const L=T.filter(x=>x.pick&&x.live&&x.live.pick!=null);if(L.length){$('sb').innerHTML=score3(L.map(x=>SC(x.live.pick)));$('ph').textContent+=': live score';$('ph').nextElementSibling.textContent=`Colors show how each bet is doing right now. This updates through the day, and Kalshi's official result decides it. These are practice picks while we build a record.`;
  L.forEach(x=>{const e=$('tb').querySelector(`[data-i="${T.indexOf(x)}"]`),k=SC(x.live.pick);e.style.setProperty('--c',SH[k]);e.querySelector('em').innerHTML=`${mood(x.live.pick)}<small>${Math.round(x.live.so_far)}° so far, ${Math.max(1,Math.min(99,Math.round(x.live.pick*100)))}%</small>`});[...$('tb').children].sort((a,b)=>{const g=e=>{const l=T[+e.dataset.i].live;return l&&l.pick!=null?l.pick:-1};return g(b)-g(a)}).forEach(e=>$('tb').append(e))}}
+{const A=T.filter(x=>x.safe),R=D.safe,lst=(h,n,v)=>v.length?`<p class="lvl">${h}<small>${n}</small></p><div class="txs">${v.sort((a,b)=>a.safe.cost<b.safe.cost?1:-1).map(x=>{const f=x.safe,l=x.live&&x.live.safe,k=l==null?0:SC(l);return`<button class="tx" data-i="${T.indexOf(x)}" style="--c:${SH[k]}"><u>${Math.round(x.f)}°</u><div><strong>${esc(x.city)}</strong><span><b class="yn">${f.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(f.range)}</span></span></div><em>${l==null?`We say ${pct(f.side==='YES'?f.model:1-f.model)}`:mood(l)}<small>${c(f.cost)}, wins ${cash(win(f.cost))}</small></em></button>`}).join('')}</div>`:'';
+$('safe').hidden=!A.length;$('sfr').textContent=`More likely to hit, but they pay less, and they still lose sometimes. Wins are for a $10 bet.${R.n?` So far: ${R.wins} of ${R.n} right.`:''}`;
+$('sfl').innerHTML=lst('Safe picks','80¢ to 90¢. One loss can wipe out about 4 to 9 wins.',A.filter(x=>!x.safe.mini))+lst('Mini safe picks','Over 90¢. Not much of a return, and one loss can wipe out 10 or more wins.',A.filter(x=>x.safe.mini));
+$('sfl').onclick=e=>{const r=e.target.closest('.tx');if(r){show(+r.dataset.i);$('panel').scrollIntoView({behavior:'smooth',block:'center'})}}}
 {const P=D.prev;$('prev').hidden=!P;if(P){const G=P.bets.filter(b=>b.won!=null),W=G.filter(b=>b.won).length,all=G.length===P.bets.length,dn=day(P.date,{weekday:'long'});$('pvh').textContent=all?`${dn}: ${W} of ${G.length} right`:`${dn}'s bets, waiting on official results`;const K=b=>b.won==null?(b.live==null?1:SC(b.live)):b.won?0:2;$('pvs').innerHTML=score3(P.bets.map(K),all?['won','','lost']:SN);
  $('pvb').innerHTML=P.bets.slice().sort((a,b)=>K(a)-K(b)).map(b=>`<div class="tx" style="--c:${SH[K(b)]}"><u>${Math.round(b.f)}°</u><div><strong>${esc(b.city)}</strong><span><b class="yn">${b.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(b.range)}</span></span></div><em>${b.won==null?(b.live==null?'Waiting':mood(b.live)):b.won?'Won':'Lost'}<small>${c(b.cost)}</small></em></div>`).join('')}}
 {const s=T.filter(x=>!x.pick).map(x=>x.city);$('sk').textContent=s.length?`Skipping ${s.join(', ')}.`:''}
