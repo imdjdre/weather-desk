@@ -37,7 +37,7 @@ MIN_EDGE = 0.10                  # only call it if the edge after fees is at lea
 MAX_GAP = 0.35                   # if we are further than this from the market, assume we are wrong: no call
 MIN_CHANCE = 0.50                # never call something we think probably won't happen
 FEE_RATE = 0.07                  # check Kalshi's current fee schedule
-SCORE_FROM = "2026-12-17"        # the Dec 16 test run stays in the log but isn't scored
+SCORE_FROM = "2026-12-16"        # first scored day
 ENOUGH_DAYS = 30                 # fewer graded days than this is marked "too early"
 # ---------------------------------------------
 
@@ -132,6 +132,15 @@ def local_date(city, days=0):
     return (datetime.now(timezone.utc) + timedelta(hours=offset, days=days)).date()
 
 
+def target_day():
+    """The day to forecast: tomorrow from 5 PM Eastern, or today in the first hours after midnight.
+
+    Any other time returns None, so every day is logged at about the same point.
+    """
+    now = datetime.now(timezone.utc) - timedelta(hours=5)
+    return now.date() + timedelta(days=1) if now.hour >= 17 else now.date() if now.hour < 3 else None
+
+
 def forecast(city, day):
     """Tomorrow's high and how far off it could be, from two official forecasts.
 
@@ -169,20 +178,15 @@ def forecast(city, day):
     return round(mean, 1), round(spread, 2)
 
 
-def scan_time():
-    """Only scan in the evening (5 PM to midnight Eastern) so every day is logged at a similar time."""
-    return (datetime.now(timezone.utc) - timedelta(hours=5)).hour >= 17
-
-
 def scan(city):
     """Tomorrow's forecast against tomorrow's prices, for one city."""
-    tomorrow = local_date(city, 1)
+    tomorrow = target_day()
     mean, spread = forecast(city, tomorrow)
     event = f"{CITIES[city][0]}-{tomorrow.strftime('%y%b%d').upper()}"
     data = get(f"{KALSHI}/markets?event_ticker={event}&limit=100")
     markets = [m for m in data.get("markets", []) if m.get("status") == "active"]
     if not markets:
-        raise ValueError("tomorrow's market isn't open yet")
+        raise ValueError("that day's market isn't open")
     return analyse(markets, mean, tomorrow.isoformat(), city, spread)
 
 
@@ -326,13 +330,15 @@ def main():
         out = HERE / "report_demo.html"
         out.write_text(report(*demo_data(), [], demo=True), encoding="utf-8")
     else:
-        log = load_log()
+        # the first version of the model had a bug, so its rows (no spread) are dropped and never scored
+        log = [r for r in load_log() if r["spread"] != ""]
         print("Grading finished days...")
         settle(log)
         save_log(log)
         seen = {(r["city"], r["date"]) for r in log}
         # the first scan of each day counts; no do-overs
-        todo = [c for c in CITIES if (c, local_date(c, 1).isoformat()) not in seen] if scan_time() else []
+        day = target_day()
+        todo = [c for c in CITIES if (c, day.isoformat()) not in seen] if day else []
         print(f"Scanning {len(todo)} cities (about a minute)..." if todo else "Nothing new to scan right now. Refreshing the page.")
         skipped = []
         for city, rows, problem in scan_all(todo):
@@ -349,12 +355,14 @@ def main():
         out.parent.mkdir(exist_ok=True)
         out.write_text(report(today, log, skipped), encoding="utf-8")
         if "--site" in sys.argv:
-            if not scan_time():
+            if day:
+                lines = [f"{c} | {rows[0]['forecast']} | {rows[0]['spread']} | " + (next((r["pick"] + " " + r["range"] for r in rows if r["pick"]), "no call"))
+                         for (c, _), rows in group(today).items()] + [f"{c} | SKIPPED | {p}" for c, p in skipped]
+            else:
                 with ThreadPoolExecutor(4) as pool:
-                    checks = list(pool.map(check, CITIES))
-                for c in checks:
-                    print("  Check", *c)
-                (out.parent / "check.html").write_text("<pre>" + html.escape("\n".join(" | ".join(map(str, c)) for c in checks)) + "</pre>", encoding="utf-8")
+                    lines = [" | ".join(map(str, x)) for x in pool.map(check, CITIES)]
+            print("\n".join(lines))
+            (out.parent / "check.html").write_text("<pre>" + html.escape("\n".join(lines)) + "</pre>", encoding="utf-8")
     print("Report saved:", out)
     if "--site" not in sys.argv:
         webbrowser.open(out.as_uri())
@@ -420,7 +428,7 @@ footer{padding-block:34px 50px;font-size:14.5px}footer p+p{margin-top:7px}
 __BANNER__
 <div class="sky" aria-hidden="true"></div>
 <div class="w"><nav><b>__NAME__</b><span id="cta"></span></nav>
-<div class="intro"><div><h1 id="h1"></h1><p class="dim" id="sub" style="margin-top:8px;max-width:62ch"></p></div></div>
+<div class="intro"><div><h1 id="h1"></h1><p class="dim" id="sub" style="margin-top:8px;max-width:62ch"></p><p id="st" style="margin-top:10px;font-size:14px;display:flex;align-items:center;gap:8px"></p></div></div>
 <div class="g">
 <div class="c s4 now" id="panel" aria-live="polite"></div>
 <div class="c s8 mapc"><div class="map" id="map"><canvas id="cv" width="1950" height="1220" role="img" aria-label="Map of forecast high temperatures across the United States"></canvas></div><div class="key"><span id="lo"></span><i id="ramp"></i><span id="hi"></span><span>Colors between cities are estimated</span></div></div>
@@ -490,7 +498,7 @@ $('tb').onclick=e=>{const r=e.target.closest('tr');if(r){show(+r.dataset.i);$('p
 $('skip').textContent=D.skipped.length?'Missing tonight: '+D.skipped.map(s=>s[0]).join(', ')+'.':'';
 if(D.board.length)$('board').innerHTML=`<h2>By city</h2><table><tr><th>City</th><th>Us</th><th>Market</th><th>Calls right</th><th class="r">Profit</th></tr>${D.board.map(b=>`<tr><td><strong>${esc(b.city)}</strong></td><td>${pct(b.model_right/b.days)} <small class="dim wide">${b.model_right}/${b.days}</small></td><td>${pct(b.market_right/b.days)}</td><td>${b.wins}/${b.picks}</td><td class="r ${b.profit<0?'n':'y'}">${usd(b.profit)}</td></tr>`).join('')}</table>`;else $('board').remove();
 if(D.recent.length)$('recent').innerHTML=`<h2>Latest results</h2><table><tr><th>Day</th><th>City</th><th>Call</th><th class="r">Result</th></tr>${D.recent.slice(0,20).map(r=>`<tr><td class="dim">${day(r.date,{month:'short',day:'numeric'})}</td><td>${esc(r.city)}</td><td>${r.pick==='YES'?'':'Not '}${esc(r.range)}</td><td class="r ${r.profit>0?'y':'n'}">${usd(r.profit)}</td></tr>`).join('')}</table>`;else $('recent').remove();
-$('ft').textContent=`Updated ${D.updated}.`;
+$('st').innerHTML=`<i style="flex:none;width:9px;height:9px;border-radius:50%;background:${T.length>=15?'#84e3ab':'#ffa15c'}"></i>`+esc(`${T.length} of ${T.length+D.skipped.length} cities loaded. Updated ${D.updated}.`);$('ft').textContent=`Updated ${D.updated}.`;
 }</script></body></html>
 '''
 
