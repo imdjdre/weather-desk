@@ -193,6 +193,13 @@ def load_past():
     return rows
 
 
+def number(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
 def gather_past():
     """Collect finished nights: the official high Kalshi paid on, its 9 PM prices, and the blend's forecast.
 
@@ -225,8 +232,8 @@ def gather_past():
                     day = datetime.strptime(m["ticker"].split("-")[1].title(), "%y%b%d").date().isoformat()
                 except ValueError:
                     continue
-                if day in want and m.get("result") in ("yes", "no") and m.get("expiration_value") not in (None, ""):
-                    want[day][m["ticker"]] = m
+                if day in want and m.get("result") in ("yes", "no") and number(m.get("expiration_value")) is not None:
+                    want[day][m["ticker"]] = m           # some nights list a range here, not a number: leave those out
             if not any(want.values()):
                 return city, want
             blend = {}
@@ -304,11 +311,12 @@ def learn(log):
     2. Learn how far to trust our odds next to the market's.
     3. Run tonight's betting rule over the replay. If it would have lost money, ask for double the edge.
     """
+    problem = ""
     try:
         past = [r for r in gather_past() if r["ticker"] != "-"]
     except (OSError, ValueError, KeyError, TypeError) as err:
         print(f"  Couldn't learn from past nights: {err}")
-        past = []
+        past, problem = [], f"{type(err).__name__}: {err}"
     nights = {}
     for r in past:
         nights.setdefault(r["date"], {}).setdefault(r["city"], []).append(r)
@@ -359,7 +367,7 @@ def learn(log):
                 profit += won - pick["cost"] - fee(pick["cost"])
     edge = MIN_EDGE * 2 if bets >= 20 and profit < 0 else MIN_EDGE
     print(f"Learned from {len(nights)} past nights: trust {trust:.0%}, corrections {'on' if use else 'off'}, replay {wins}/{bets} bets won, {profit:+.2f}, edge needed {edge:.2f}")
-    return dict(trust=trust, cities=cities, tune=tune, edge=edge, report=dict(nights=len(nights), tests=count, use=use, off=[x / count for x in off] if count else None,
+    return dict(live=TRUST, trust=trust, cities=cities, tune=tune, edge=edge, report=dict(problem=problem, nights=len(nights), tests=count, use=use, off=[x / count for x in off] if count else None,
                 bets=bets, wins=wins, profit=profit, paid=paid, strict=edge > MIN_EDGE))
 
 
@@ -614,11 +622,66 @@ def live(rows, book, hours):
                 pick=None if pick is None else odds[pick] if rows[pick]["pick"] == "YES" else 1 - odds[pick])
 
 
+def learn_hours(log, saved):
+    """The same lesson for the running odds: at 9 AM, noon and 3 PM, who was closer to the final result, us or the bettors?"""
+    seen = {}
+    for r in log:
+        cells = saved.get((r["date"], r["city"], r["ticker"]))
+        if r["result"] == "yes" and r["date"] >= SCORE_FROM and cells:
+            for slot in ("h9", "h12", "h15"):
+                x = cells[SLOTS.index(slot)]
+                if x:
+                    seen.setdefault(r["city"], []).append((x[0] / 100, (x[1] + x[2]) / 200))
+    return learn_trust(seen)[0]
+
+
+def my_report(log, today, saved, brain, stats):
+    """Your own page of results. GitHub shows it nicely; the website never links to it or includes it."""
+    w, cash = (lambda x: f"{x:.0%}"), (lambda x: f"{'-' if x < 0 else '+'}${abs(x):.2f}")
+    scored = [r for r in log if r["date"] >= SCORE_FROM]
+    main, past = score(scored), stats["past"]
+    out = [f"# {NAME}: my private report", "", f"Updated {eastern():%A, %b %d at %I:%M %p} Eastern", "", "## Wins and losses", "",
+           "| Bets | Won | Lost | Per $1 contract |", "|---|---|---|---|",
+           f"| Main bets (public) | {main['wins']} | {main['picks'] - main['wins']} | {cash(main['profit'])} |",
+           f"| Hidden practice bets | {stats['wins']} | {stats['n'] - stats['wins']} | {cash(stats['profit'])} |",
+           f"| Replay of {past['nights']} past nights | {past['wins']} | {past['bets'] - past['wins']} | {cash(past['profit'])} |", ""]
+    if past["problem"]:
+        out += [f"**Past nights didn't load:** {past['problem']}", ""]
+    if past["off"]:
+        out += [f"Average miss: {past['off'][0]:.2f}° before learning, {past['off'][1]:.2f}° after. Corrections are {'on' if past['use'] else 'off, because they did not help'}.", ""]
+    out += [f"It trusts its own odds {w(brain['trust'])} at night and {w(brain['live'])} during the day. The rest goes to the bettors. Both started at {w(TRUST)}.", ""]
+
+    def ahead(rows, i, kind):
+        """How many of these bets were more likely than not to win at that hour."""
+        n = k = 0
+        for r in rows:
+            cells = saved.get((r["date"], r["city"], r["ticker"]))
+            if r[kind] and cells and cells[i]:
+                t = brain["live"] if i >= 4 else trust_in(brain, r["city"])
+                p = t * cells[i][0] / 100 + (1 - t) * (cells[i][1] + cells[i][2]) / 200
+                n, k = n + 1, k + ((p if r[kind] == "YES" else 1 - p) > 0.5)
+        return n, k
+    clock = lambda i: (lambda h: f"{(h % 12) or 12} {'AM' if h < 12 else 'PM'}")((i + 20) % 24) + (" (night before)" if i < 4 else "")
+    out += ["## Hour by hour", "", "How many bets were ahead at each hour, in each city's own time. Nothing is final until the official high comes out.", "",
+            "| Hour | Main bets ahead | Practice bets ahead |", "|---|---|---|"]
+    for i in range(len(SLOTS)):
+        (a, b), (c, d) = ahead(today, i, "pick"), ahead(today, i, "practice")
+        if a or c:
+            out.append(f"| {clock(i)} | {f'{b} of {a}' if a else '-'} | {f'{d} of {c}' if c else '-'} |")
+    out += ["", "## Best time to bet", "", "What the same rule would have done at other times.", "", "| If we had bet at | Won | Lost | Per $1 contract |", "|---|---|---|---|"]
+    out += [f"| {h['name']} | {h['wins']} | {h['n'] - h['wins']} | {cash(h['profit'])} |" for h in stats["hours"]]
+    out += ["", "## Practice bets", "", "| Day | City | Bet | Paid | Result |", "|---|---|---|---|---|"]
+    for r in sorted((r for r in scored if r["practice"]), key=lambda r: (r["date"], r["city"]), reverse=True)[:60]:
+        out.append(f"| {r['date'][5:]} | {r['city']} | {r['practice'].title()} on {r['range']} | {r['practice_cost'] * 100:.0f}¢ | "
+                   + ("waiting" if not r["result"] else "**won**" if r["practice"].lower() == r["result"] else "lost") + " |")
+    (HERE / "my_report.md").write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
 def trust_in(brain, city):
     return brain["cities"].get(city, brain["trust"]) if brain else TRUST
 
 
-def moving(rows, book, hours, prices, trust):
+def moving(rows, book, hours, prices, trust, day_trust=None):
     """Odds right now: real temperatures so far, mixed with Kalshi's price right now. Never changes the bet.
 
     Returns (live status or None, our odds per range, the market's odds per range).
@@ -627,6 +690,7 @@ def moving(rows, book, hours, prices, trust):
     ours, quotes = now["odds"] if now else [r["raw"] for r in rows], [(prices or {}).get(r["ticker"]) for r in rows]
     if not all(quotes):                            # closed or unavailable
         return now, now["odds"] if now else [r["model"] for r in rows], [r["market"] for r in rows]
+    trust = day_trust if now and day_trust is not None else trust
     mids = [(yes + 1 - no) / 2 for yes, no in quotes]
     market = [x / (sum(mids) or 1) for x in mids]
     odds = [trust * a + (1 - trust) * b for a, b in zip(ours, market)]
@@ -638,12 +702,26 @@ def moving(rows, book, hours, prices, trust):
     return now, odds, market
 
 
-def history(rows, saved, trust):
+def safe_now(rows, odds, prices):
+    """The surest bet in this city at this moment, if its price still leaves something. Live only, never on the record."""
+    best = None
+    for r, p in zip(rows, odds):
+        quote = (prices or {}).get(r["ticker"])
+        if not quote or r["pick"] or r["safe"]:
+            continue
+        for side, cost, chance in (("YES", quote[0], p), ("NO", quote[1], 1 - p)):
+            if SAFE_PRICE[0] <= cost <= SAFE_PRICE[2] and chance >= SAFE_CHANCE and chance - cost - fee(cost) > 0 and (best is None or chance > best["now"]):
+                best = dict(city=r["city"], side=side, range=r["range"], cost=cost, now=chance)
+    return best
+
+
+def history(rows, saved, trust, day_trust=None):
     """Our mixed odds for each range, hour by hour so far, in percent."""
     out = []
     for r in rows:
         cells = saved.get((r["date"], r["city"], r["ticker"]), [])
-        out.append([None if x is None else round(trust * x[0] + (1 - trust) * (x[1] + x[2]) / 2) for x in cells])
+        out.append([None if x is None else round(t * x[0] + (1 - t) * (x[1] + x[2]) / 2)
+                    for i, x in enumerate(cells) for t in [trust if i < 4 or day_trust is None else day_trust]])
     return out
 
 
@@ -749,7 +827,7 @@ def announce(today, book, prices=None, brain=None):
     elif picks and day.date() == now.date() and clock >= 17 * 60 + 30:
         groups, rows = {0: [], 1: [], 2: []}, group(today)
         for r in picks:
-            now_live = moving(rows[r["city"], r["date"]], book, {}, prices, trust_in(brain, r["city"]))[0]
+            now_live = moving(rows[r["city"], r["date"]], book, {}, prices, trust_in(brain, r["city"]), brain and brain["live"])[0]
             c = now_live["pick"] if now_live else 0.5
             groups[0 if c >= 0.65 else 1 if c >= 0.35 else 2].append(r["city"])
         words = ["looking good", "too close to call", "in trouble"]
@@ -977,21 +1055,22 @@ def score(rows):
     return out
 
 
-def report(today, log, skipped, demo=False, hours=None, book=None, prices=None, news=None, study=None, saved=None, brain=None):
+def report(today, log, skipped, demo=False, hours=None, book=None, prices=None, news=None, saved=None, brain=None):
     if not demo:
         log = [r for r in log if r["date"] >= SCORE_FROM]
     days = {}
     for r in log:
         days.setdefault(r["date"], []).append(r)
     daily = [dict(date=d, **score(days[d])) for d in sorted(days)]
-    cities = []
+    cities, sure = [], []
     for (city, day), rows in group(today).items():
         live_day = demo or day >= SCORE_FROM          # no calls or links for the test run
         p = next((r for r in rows if r["pick"] and live_day), None)
         f = next((r for r in rows if r["safe"] and live_day), None)
         w = trust_in(brain, city)
-        now, odds_now, market_now = moving(rows, book if live_day else None, hours or {}, prices, w)
-        past = history(rows, saved or {}, w)
+        now, odds_now, market_now = moving(rows, book if live_day else None, hours or {}, prices, w, brain and brain["live"])
+        past = history(rows, saved or {}, w, brain and brain["live"])
+        sure += [x for x in [live_day and safe_now(rows, odds_now, prices)] if x]
         chance = lambda r, side: (lambda x: x if side == "YES" else 1 - x)(odds_now[rows.index(r)])
         check_p = p and price_check(p, p["pick"], p["cost"], prices, now["pick"] if now else chance(p, p["pick"]))
         check_f = f and price_check(f, f["safe"], f["safe_cost"], prices, now["safe"] if now else chance(f, f["safe"]))
@@ -1007,7 +1086,7 @@ def report(today, log, skipped, demo=False, hours=None, book=None, prices=None, 
     data = dict(today=sorted(cities, key=lambda c: c["city"]), score=score(log), daily=[d for d in daily if d["days"]],
                 board=[b for b in board if b["days"]], skipped=skipped, start=SCORE_FROM, enough=ENOUGH_DAYS, demo=demo,
                 recent=[{k: r[k] for k in ("date", "city", "pick", "range", "profit")} for r in graded[:30]],
-                discord=DISCORD, fee=FEE_RATE, hours=hours or {}, safe=safe_record(log), news=(news or [])[:2], study=study, prev=previous(log, max((r["date"] for r in today), default=""), book), learned=full_days(book) if book else 0, need=LEARN_DAYS, board2=leaderboard(book, log) if book else [], updated=f"{clock:%B} {clock.day}, {clock:%I:%M %p} EST")
+                discord=DISCORD, fee=FEE_RATE, hours=hours or {}, safe=safe_record(log), sure=sorted(sure, key=lambda x: -x["now"])[:8], news=(news or [])[:2], prev=previous(log, max((r["date"] for r in today), default=""), book), learned=full_days(book) if book else 0, need=LEARN_DAYS, board2=leaderboard(book, log) if book else [], updated=f"{clock:%B} {clock.day}, {clock:%I:%M %p} EST")
     page = PAGE.replace("__NAME__", html.escape(NAME))
     page = page.replace("__BANNER__", '<p class="demo">Demo: every number on this page is made up.</p>' if demo else "")
     return page.replace("__GEO__", GEO).replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
@@ -1072,10 +1151,12 @@ def main():
         hours = hourly_all(today)
         book = remember(today, hours)
         prices, saved = price_now(today), track(log, book)
+        brain["live"] = learn_hours(log, saved)
+        my_report(log, today, saved, brain, study(log, saved, brain))
         out.write_text(report(today, log, skipped, hours=hours, book=book, prices=prices, saved=saved, brain=brain,
-                              news=announce(today, book, prices, brain), study=study(log, saved, brain)), encoding="utf-8")
+                              news=announce(today, book, prices, brain)), encoding="utf-8")
         if "--site" in sys.argv:          # GitHub's save step commits whatever is staged
-            subprocess.run(["git", "add", *(x.name for x in (HOURS, NEWS, TRACK, PAST) if x.exists())], cwd=HERE, check=False)
+            subprocess.run(["git", "add", *(x.name for x in (HOURS, NEWS, TRACK, PAST, HERE / "my_report.md") if x.exists())], cwd=HERE, check=False)
         if "--site" in sys.argv:
             if day:
                 lines = [f"{c} | {rows[0]['forecast']} | {rows[0]['spread']} | " + (next((r["pick"] + " " + r["range"] for r in rows if r["pick"]), "no call"))
@@ -1139,7 +1220,7 @@ nav{display:flex;justify-content:space-between;align-items:center;gap:16px;paddi
 table{width:100%;border-collapse:collapse;margin-top:12px}th{font-size:13.5px;font-weight:500;color:var(--dim)}td,th{text-align:left;padding:12px 10px 12px 0;border-bottom:1px solid var(--line)}tr:last-child td{border:0}#picks tbody tr{cursor:pointer}#picks tbody tr:hover td{color:#fff;background:#ffffff0a}td button{padding:0;font-weight:650;text-align:left}
 .chip{display:inline-block;min-width:46px;text-align:center;border-radius:10px;padding:5px 6px;font-weight:700;color:#0b0706;background:var(--c)}.y{color:var(--win)}.n{color:var(--lose)}.r{text-align:right;padding-right:4px}
 @media(max-width:640px){.wide{display:none}table{font-size:14.5px}td,th{padding-right:9px}td.r,th.r{padding-left:6px;white-space:nowrap}.chip{min-width:40px}.tabs button{padding:8px 10px}}
-.say{font-size:clamp(20px,2vw,24px);font-weight:650;line-height:1.2;margin:2px 0 14px}.go{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:12px;border-radius:16px;background:#fff;color:#0b0706;font-weight:650;text-decoration:none;text-align:center}.go:hover{background:#ffffffd9}.risk{--c:#84e3ab;margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}.r1{--c:#f6cd56}.r2{--c:#ffa15c}.r3{--c:#ff8072}.risk>div:first-child{display:flex;justify-content:space-between}.risk b{color:var(--c);font-weight:650}.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:8px 0}.seg i{height:8px;border-radius:9px;background:#ffffff1c}.r0 i:nth-child(-n+1),.r1 i:nth-child(-n+2),.r2 i:nth-child(-n+3),.r3 i{background:var(--c)}.src{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0 6px}.src div{border-left:4px solid var(--c);padding:2px 0 2px 11px;font-size:14px;line-height:1.3}.src b{display:block;font-size:24px;font-weight:600;line-height:1.2}#hc{display:block;width:100%;height:270px;touch-action:pan-y;cursor:crosshair}@media(max-width:600px){.src{grid-template-columns:1fr 1fr}}.facts{margin-left:auto;font-size:14px;color:#e9dcd5;white-space:nowrap}nav .facts b{display:inline;font-size:14px;font-weight:650}nav .facts b::before{display:none}nav #cta:empty{display:none}nav{position:relative;z-index:10}.pitch summary{font-size:clamp(24px,2.8vw,34px);letter-spacing:-.02em}.pitch>div{display:grid;grid-template-columns:repeat(4,1fr);gap:18px 34px;margin-top:20px}.pitch strong{display:block;margin-bottom:2px}@media(max-width:1000px){.pitch>div{grid-template-columns:1fr 1fr}}@media(max-width:560px){.pitch>div{grid-template-columns:1fr}.facts{font-size:13px}.facts .xl{display:none}}.tx{display:grid;grid-template-columns:50px 1fr auto;gap:13px;align-items:center;width:100%;text-align:left;padding:11px 16px 11px 11px;border-radius:18px;margin-top:8px;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 34%,#17100e),#17100e 85%)}.tx:hover{background:linear-gradient(90deg,color-mix(in srgb,var(--c) 50%,#17100e),#1e1512 85%)}.tx u{text-decoration:none;display:grid;place-items:center;width:50px;height:50px;border-radius:50%;background:#0b0706;font-weight:650;font-size:17px}.tx strong{display:block;font-weight:650}.tx span{font-size:14.5px}.tx em{font-style:normal;text-align:right;font-weight:650;color:var(--c)}.tx em small{display:block;color:var(--dim);font-weight:400}.txs{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:0 14px}.lv{margin-top:14px;padding:11px 13px;border-radius:14px;background:#ffffff12}.lv>div{display:flex;justify-content:space-between;gap:10px}.lv b,.lv div>span{white-space:nowrap}.lv b{font-weight:650}.lv span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#4fe08d;margin-right:7px;animation:bl 1.6s infinite}@keyframes bl{50%{opacity:.25}}.lb2{display:grid;grid-template-columns:150px 1fr 120px;gap:12px;align-items:center;padding:9px 0;font-size:15px}.lb2 i{display:block;height:10px;border-radius:9px;background:var(--t)}.lb2 span:last-child{text-align:right}@media(max-width:560px){.lb2{grid-template-columns:118px 1fr 92px;font-size:14px}}.c[hidden]{display:none}.bet{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:clamp(27px,2.5vw,33px);font-weight:700;letter-spacing:-.02em;line-height:1.1;margin:8px 0 10px}.bet b{background:var(--t);color:#140b08;border-radius:13px;padding:5px 14px 6px;font-weight:800}.tip{font-size:14px;text-align:center;margin-top:10px;color:#f4e6de}.yn{display:inline-block;background:var(--c);color:#140b08;border-radius:7px;padding:1px 8px;font-weight:750;font-size:14px;margin-right:7px}.sbar{display:flex;gap:4px;margin:12px 0 10px}.sbar i{height:12px;flex:var(--n);border-radius:9px;background:var(--c);box-shadow:0 0 14px color-mix(in srgb,var(--c) 50%,#0000)}.sleg{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:15px;margin-bottom:6px}.sleg b{color:var(--c);font-size:19px;font-weight:700;margin-right:5px}.tx[disabled],div.tx{cursor:default}.lvl{margin:18px 0 0;font-weight:650;font-size:16.5px}.lvl small{display:block;font-weight:400;color:var(--dim);font-size:14px}.was{font-size:14.5px;color:#e9dcd5;margin:0 0 14px}.strip button[aria-pressed=true],.strip button[aria-pressed=true]:hover{background:#fff!important;color:#0b0706}.pl{font-size:17px;line-height:1.35;margin-bottom:24px}.rul{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;text-align:center;font-size:13px}.rul{position:relative}.rul button{padding:0;min-height:46px;display:block;font-size:13px}.rul .past{opacity:.3}.rul button[aria-pressed=true] i{box-shadow:0 0 0 3px #fff,0 0 16px 2px currentColor}.rul button:hover i{filter:brightness(1.15)}.tell{font-size:15px;min-height:44px;line-height:1.4;margin-top:9px;color:#f1e4dd}.rul i{display:block;height:20px;border-radius:6px;margin-bottom:5px}.rul .ok i{background:#4fe08d}.rul .no i{background:#ff5a48}.rul .at i{outline:3px solid #fff;outline-offset:-1px}.rul .at span{font-weight:750;color:#fff}.rul em{position:absolute;top:-19px;width:20px;margin-left:-10px;transition:left .45s cubic-bezier(.3,.8,.3,1);font-style:normal;font-size:13px;line-height:1}.rk{display:flex;flex-wrap:wrap;gap:3px 15px;font-size:13.5px;color:var(--dim);margin-top:9px}.rk i{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:6px}#up{position:relative}#up summary{display:flex;gap:7px;min-height:38px;padding:0 14px;border-radius:99px;background:#ffffff14;font-size:14px;font-weight:600}#up summary::after{content:"";width:7px;height:7px;border:solid #fff;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);font-size:0;transition:transform .2s}#up[open] summary::after{transform:translateY(2px) rotate(225deg)}#up #news{position:absolute;right:0;top:46px;z-index:20;width:min(400px,calc(100vw - 28px));max-height:75vh;overflow:auto;background:#17100e;border:1px solid #ffffff24;border-radius:20px;padding:10px;box-shadow:0 20px 60px #000c}#news .nw:last-child{margin:0}#up:not([open]) #news{display:none}.nw{display:flex;align-items:center;flex-wrap:wrap;gap:3px 14px;background:linear-gradient(90deg,#3a1a0e,#1a110e 80%);border:1px solid var(--line);border-radius:18px;padding:12px 16px;margin-bottom:12px;font-size:15.5px}.nw b{font-weight:650}.nw time{color:#ffb38a;font-size:13.5px;font-weight:650}.nw pre{flex-basis:100%;margin:8px 0 2px;white-space:pre-wrap;font:inherit;font-size:14.5px;background:#0b0706;border-radius:12px;padding:12px}.nw button{background:#fff;color:#0b0706;border-radius:99px;padding:10px 18px;font-weight:650;min-height:44px}
+.say{font-size:clamp(20px,2vw,24px);font-weight:650;line-height:1.2;margin:2px 0 14px}.go{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:12px;border-radius:16px;background:#fff;color:#0b0706;font-weight:650;text-decoration:none;text-align:center}.go:hover{background:#ffffffd9}.risk{--c:#84e3ab;margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}.r1{--c:#f6cd56}.r2{--c:#ffa15c}.r3{--c:#ff8072}.risk>div:first-child{display:flex;justify-content:space-between}.risk b{color:var(--c);font-weight:650}.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:8px 0}.seg i{height:8px;border-radius:9px;background:#ffffff1c}.r0 i:nth-child(-n+1),.r1 i:nth-child(-n+2),.r2 i:nth-child(-n+3),.r3 i{background:var(--c)}.src{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0 6px}.src div{border-left:4px solid var(--c);padding:2px 0 2px 11px;font-size:14px;line-height:1.3}.src b{display:block;font-size:24px;font-weight:600;line-height:1.2}#hc{display:block;width:100%;height:270px;touch-action:pan-y;cursor:crosshair}@media(max-width:600px){.src{grid-template-columns:1fr 1fr}}.facts{margin-left:auto;font-size:14px;color:#e9dcd5;white-space:nowrap}nav .facts b{display:inline;font-size:14px;font-weight:650}nav .facts b::before{display:none}nav #cta:empty{display:none}nav{position:relative;z-index:10}.pitch summary{font-size:clamp(24px,2.8vw,34px);letter-spacing:-.02em}.pitch>div{display:grid;grid-template-columns:repeat(4,1fr);gap:18px 34px;margin-top:20px}.pitch strong{display:block;margin-bottom:2px}@media(max-width:1000px){.pitch>div{grid-template-columns:1fr 1fr}}@media(max-width:560px){.pitch>div{grid-template-columns:1fr}.facts{font-size:13px}.facts .xl{display:none}}.tx{display:grid;grid-template-columns:50px 1fr auto;gap:13px;align-items:center;width:100%;text-align:left;padding:11px 16px 11px 11px;border-radius:18px;margin-top:8px;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 34%,#17100e),#17100e 85%)}.tx:hover{background:linear-gradient(90deg,color-mix(in srgb,var(--c) 50%,#17100e),#1e1512 85%)}.tx u{text-decoration:none;display:grid;place-items:center;width:50px;height:50px;border-radius:50%;background:#0b0706;font-weight:650;font-size:17px}.tx strong{display:block;font-weight:650}.tx span{font-size:14.5px}.tx em{font-style:normal;text-align:right;font-weight:650;color:var(--c)}.tx em small{display:block;color:var(--dim);font-weight:400}.txs{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:0 14px}.lv{margin-top:14px;padding:11px 13px;border-radius:14px;background:#ffffff12}.lv>div{display:flex;justify-content:space-between;gap:10px}.lv b,.lv div>span{white-space:nowrap}.lv b{font-weight:650}.lv span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#4fe08d;margin-right:7px;animation:bl 1.6s infinite}@keyframes bl{50%{opacity:.25}}.lb2{display:grid;grid-template-columns:150px 1fr 120px;gap:12px;align-items:center;padding:9px 0;font-size:15px}.lb2 i{display:block;height:10px;border-radius:9px;background:var(--t)}.lb2 span:last-child{text-align:right}@media(max-width:560px){.lb2{grid-template-columns:118px 1fr 92px;font-size:14px}}.c[hidden]{display:none}.bet{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:clamp(27px,2.5vw,33px);font-weight:700;letter-spacing:-.02em;line-height:1.1;margin:8px 0 10px}.bet b{background:var(--t);color:#140b08;border-radius:13px;padding:5px 14px 6px;font-weight:800}.tip{font-size:14px;text-align:center;margin-top:10px;color:#f4e6de}.yn{display:inline-block;background:var(--c);color:#140b08;border-radius:7px;padding:1px 8px;font-weight:750;font-size:14px;margin-right:7px}.sbar{display:flex;gap:4px;margin:12px 0 10px}.sbar i{height:12px;flex:var(--n);border-radius:9px;background:var(--c);box-shadow:0 0 14px color-mix(in srgb,var(--c) 50%,#0000)}.sleg{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:15px;margin-bottom:6px}.sleg b{color:var(--c);font-size:19px;font-weight:700;margin-right:5px}.tx[disabled],div.tx{cursor:default}.lvl{margin:18px 0 0;font-weight:650;font-size:16.5px}.lvl small{display:block;font-weight:400;color:var(--dim);font-size:14px}.was{font-size:14.5px;color:#e9dcd5;margin:0 0 14px}.strip button[aria-pressed=true],.strip button[aria-pressed=true]:hover{background:#fff!important;color:#0b0706}.pl{font-size:17px;line-height:1.35;margin-bottom:24px}.rul{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;text-align:center;font-size:13px}.rul{position:relative}.rul button{padding:0;min-height:46px;display:block;font-size:13px}.rul .past{opacity:.3}.rul button[aria-pressed=true] i{box-shadow:0 0 0 3px #fff,0 0 16px 2px currentColor}.rul button:hover i{filter:brightness(1.15)}.tell{font-size:15px;min-height:44px;line-height:1.4;margin-top:9px;color:#f1e4dd}.rul i{display:block;height:20px;border-radius:6px;margin-bottom:5px}.rul .ok i{background:#4fe08d}.rul .no i{background:#ff5a48}.rul .at i{outline:3px solid #fff;outline-offset:-1px}.rul .at span{font-weight:750;color:#fff}.rul em{position:absolute;top:-19px;width:20px;margin-left:-10px;transition:left .45s cubic-bezier(.3,.8,.3,1);font-style:normal;font-size:13px;line-height:1}.rk{display:flex;flex-wrap:wrap;gap:3px 15px;font-size:13.5px;color:var(--dim);margin-top:9px}.rk i{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:6px}.dd{position:relative}.dd>summary{white-space:nowrap;display:flex;gap:7px;min-height:38px;padding:0 14px;border-radius:99px;background:#ffffff14;font-size:14px;font-weight:600}.dd>summary::after{content:"";width:7px;height:7px;border:solid #fff;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);font-size:0;transition:transform .2s}.dd[open]>summary::after{transform:translateY(2px) rotate(225deg)}.dd>div{position:absolute;right:0;top:46px;z-index:20;width:min(400px,calc(100vw - 28px));max-height:75vh;overflow:auto;background:#17100e;border:1px solid #ffffff24;border-radius:20px;padding:10px;box-shadow:0 20px 60px #000c}#news .nw:last-child{margin:0}.dd .ddb{padding:16px}.dd .ddb .txs{grid-template-columns:1fr}.dd .ddb .dim{font-size:14.5px}#sfn:empty{display:none}#sfn{min-width:20px;height:20px;border-radius:99px;background:#4fe08d;color:#0b0706;font-size:12.5px;line-height:20px;text-align:center;font-weight:750;padding:0 5px}.dd:not([open])>div{display:none}.nw{display:flex;align-items:center;flex-wrap:wrap;gap:3px 14px;background:linear-gradient(90deg,#3a1a0e,#1a110e 80%);border:1px solid var(--line);border-radius:18px;padding:12px 16px;margin-bottom:12px;font-size:15.5px}.nw b{font-weight:650}.nw time{color:#ffb38a;font-size:13.5px;font-weight:650}.nw pre{flex-basis:100%;margin:8px 0 2px;white-space:pre-wrap;font:inherit;font-size:14.5px;background:#0b0706;border-radius:12px;padding:12px}.nw button{background:#fff;color:#0b0706;border-radius:99px;padding:10px 18px;font-weight:650;min-height:44px}
 .pc{display:flex;align-items:center;gap:9px;margin-top:12px;padding:10px 13px;border-radius:13px;background:color-mix(in srgb,var(--c) 17%,#0000);font-size:15px;line-height:1.3}.pc::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:var(--c)}.pc b{font-weight:650}#card{will-change:transform,opacity}#panel{overflow:hidden}.arrows button:disabled{opacity:.25;cursor:default}.pin.on i{box-shadow:none!important}.mv{font-style:normal;font-size:12.5px;font-weight:650;margin-left:6px;white-space:nowrap}.sp{display:block;width:100%;height:auto;margin-top:10px;overflow:visible}.lv .spl span::before{display:none}.spl{display:flex;justify-content:space-between;font-size:12.5px;margin-top:3px}.nb{flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:20px}.now .bet b.off{background:#ffffff1f;color:#fff}.nw1{font-size:15px;margin-top:8px}.nh{font-size:14px;margin-bottom:10px}.lk{display:grid;grid-template-columns:minmax(96px,auto) 1fr 78px;gap:10px;align-items:center;padding:8px 0;font-size:15px}@media(min-width:1001px){.lk{padding:13px 0;font-size:16px}}.lk span{white-space:nowrap}.lk u{height:12px;border-radius:9px;background:#ffffff14}.lk i{display:block;height:100%;border-radius:9px;background:#7f95a8;transition:width .4s}.lk b{text-align:right;font-weight:600}.lk.top i{background:#cfe3f5}.lk.top span,.lk.top b{font-weight:750}.jump{display:flex;flex-wrap:wrap;gap:8px}.jump button{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 15px;border-radius:99px;background:#ffffff14;font-weight:600;font-size:15px}.jump button:hover{background:#ffffff26}.jump i{width:10px;height:10px;border-radius:50%;background:var(--c)}.go.soft{background:#ffffff14;color:#fff}.go.soft:hover{background:#ffffff26}.ten{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;padding-top:13px;border-top:1px solid var(--line);font-size:14px}.ten b{display:block;font-size:19px;font-weight:650;line-height:1.25}.cmp{display:grid;gap:9px}.cmp div{display:grid;grid-template-columns:88px 1fr 42px;gap:10px;align-items:center}.cmp u{height:9px;border-radius:9px;background:#ffffff1c;text-decoration:none}.cmp i{display:block;height:100%;border-radius:9px;background:var(--c);transition:width .5s cubic-bezier(.2,.8,.2,1)}.cmp b{text-align:right;font-weight:650}
 .rec{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:14px 40px;align-items:center}.rec .v{font-size:clamp(32px,4vw,50px);font-weight:500;letter-spacing:-.03em;line-height:1.1;margin:4px 0}.rec .days{margin-top:0}@media(max-width:760px){.rec{grid-template-columns:1fr}}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 40px;margin-top:14px}.steps strong{display:block}@media(max-width:760px){.steps{grid-template-columns:1fr}}
@@ -1147,6 +1228,7 @@ details>summary{cursor:pointer;list-style:none;display:flex;justify-content:spac
 @media(min-width:1001px){.strip{display:none}}@media(min-width:701px){.fold summary{pointer-events:none}.fold summary::after{display:none}}
 .strip .r0k{display:none}
 @media(max-width:700px){
+nav{gap:8px}nav>b{white-space:nowrap;margin-right:auto;gap:8px}.facts{margin-left:0}.dd{position:static}.dd>summary{white-space:nowrap;padding:0 12px}.dd>summary::after{display:none}.dd>div{left:14px;right:14px;width:auto;top:60px}
 .now .arrows{right:18px;top:18px}nav .facts span{display:none}
 .w{padding:0 14px}nav{padding-block:14px 12px}h1{font-size:23px}.intro{margin-bottom:12px}#sub{display:none}#st{margin-top:5px!important;font-size:13px!important;color:var(--dim)}
 .g{gap:10px}.strip{order:-2;position:sticky;top:0;z-index:5;margin:0 -14px;padding:8px 14px;border:0;border-radius:0;background:#0b0706f2;gap:6px}.strip button{padding:8px 12px 9px;border-radius:15px;background:#1c1411}.strip [aria-pressed=true]{background:#fff}.strip i{margin-bottom:6px}.strip b{font-size:19px;margin-bottom:3px}
@@ -1158,14 +1240,13 @@ footer{padding-block:34px 50px;font-size:14.5px}footer p+p{margin-top:7px}
 </style></head><body>
 __BANNER__
 <div class="sky" aria-hidden="true"></div>
-<div class="w"><nav><b>__NAME__</b><span class="facts"><b id="fd"></b><span>20 cities a night</span></span><details id="up"><summary>Updates</summary><div id="news"></div></details><span id="cta"></span></nav>
+<div class="w"><nav><b>__NAME__</b><span class="facts"><b id="fd"></b><span>20 cities a night</span></span><details class="dd" id="safe"><summary>Safer picks<b id="sfn"></b></summary><div class="ddb"><p class="dim" id="sfr"></p><div id="sfl"></div></div></details><details class="dd" id="up"><summary>Updates</summary><div id="news"></div></details><span id="cta"></span></nav>
 <div class="intro"><div><h1 id="h1"></h1><p class="dim" id="sub" style="margin-top:8px;max-width:62ch"></p><p id="st" style="margin-top:10px;font-size:14px;display:flex;align-items:center;gap:8px"></p></div></div>
 <div class="g">
 <div class="c s4 now" id="panel"><div class="arrows"><button id="pv" aria-label="Previous city">←</button><button id="nx" aria-label="Next city">→</button></div><div id="card" aria-live="polite"></div></div>
 <div class="c s8 mapc"><div class="map" id="map"><svg viewBox="0 0 975 610" id="usa" role="img" aria-label="Map of the United States. States glow by how risky our call is."></svg></div><div><div class="key" id="key"></div><p class="keyn" id="keyn" style="margin-top:8px"></p></div></div>
 <div class="c s12 strip" id="strip"></div>
 <div class="c s12" id="picks"><h2 id="ph"></h2><p class="dim" style="margin:3px 0 6px;font-size:14.5px">Safest ones first. Amounts are for a $10 bet. These are practice picks, not real money.</p><div id="sb"></div><div class="txs" id="tb"></div><p class="dim" id="sk" style="margin-top:14px;font-size:14.5px"></p><small class="dim" id="skip"></small></div>
-<div class="c s12" id="safe"><h2>Safer picks</h2><p class="dim" id="sfr" style="margin:3px 0 4px;font-size:14.5px"></p><div id="sfl"></div></div>
 <div class="c s12" id="prev"><h2 id="pvh"></h2><div id="pvs"></div><div class="txs" id="pvb"></div></div>
 <div class="c s12" id="hr"><div class="h"><h2 id="hh"></h2><span class="dim" id="hd" style="font-size:14.5px"></span></div><div class="src" id="src"></div><svg id="hc" role="img" aria-label="Hourly temperature from each source"></svg><p class="dim" id="hn" style="font-size:14px;margin-top:8px"></p></div>
 <div class="c s12 rec"><div><h2>Our record</h2><p class="v" id="rv"></p><p class="dim" id="rp"></p></div><div><div class="days" id="days" aria-hidden="true"></div><small class="dim" id="dl"></small></div></div>
@@ -1250,7 +1331,7 @@ if(innerWidth<=700)document.querySelectorAll('.fold').forEach(e=>e.removeAttribu
 {const P=$('panel');let x0,y0;const go=d=>{const k=ORD.indexOf(cur)+d;if(k>=0&&k<ORD.length)show(ORD[k])};P.addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});P.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;if(Math.abs(dx)>55&&Math.abs(dx)>2*Math.abs(dy))go(dx<0?1:-1)},{passive:true});window.step=go}
 {let c0='';try{c0=sessionStorage.getItem('city')||''}catch(e){}const k=T.findIndex(x=>x.city===c0);if(k>=0)cur=k;const look=async()=>{if(document.hidden)return;try{const h=await(await fetch(location.pathname,{cache:'no-store'})).text(),m=h.match(/"updated": "([^"]+)"/);if(m&&m[1]!==D.updated){try{sessionStorage.setItem('city',T[cur].city)}catch(e){}location.reload()}}catch(e){}};if(location.protocol==='https:'){setInterval(look,3e5);document.addEventListener('visibilitychange',look)}}
 $('card').addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g){show(+g.dataset.go);return}const b=e.target.closest('.rul button');if(!b)return;const t=T[cur];document.querySelectorAll('.rul button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('tell').innerHTML=payoff(t.pick,+b.dataset.x,t.live?t.live.so_far:null)});
-document.addEventListener('click',e=>{if(!e.target.closest('#up'))$('up').removeAttribute('open')});
+document.addEventListener('click',e=>{for(const d of document.querySelectorAll('.dd'))if(!d.contains(e.target))d.removeAttribute('open')});
 const steady=()=>{const C=$('card'),P=$('panel');P.style.minHeight='';if(innerWidth<=1000||!T.length)return;const keep=C.innerHTML;let h=0;for(let i=0;i<T.length;i++){C.innerHTML=card(i);h=Math.max(h,P.scrollHeight)}C.innerHTML=keep;P.style.minHeight=h+2+'px'};let ww=0;addEventListener('resize',()=>{if(innerWidth!==ww){ww=innerWidth;steady()}});
 if(T.length)show(cur);steady();document.fonts&&document.fonts.ready.then(steady);if(!T.length)['panel','strip','picks'].forEach(i=>$(i).hidden=true);
 // score
@@ -1259,7 +1340,7 @@ $('v0').textContent=S.days?pct(S.model_right/S.days):'–';$('v1').textContent=S
 $('rv').textContent=S.picks?`${S.wins} of ${S.picks} right`:`Starts ${day(D.start,{month:'long',day:'numeric'})}`;
 $('rp').textContent=!N?`Check back after ${D.enough} days to see if we're any good.`:(S.model<S.market?'So far, we\'re ahead of the market.':'So far, the market is beating us.')+(N<D.enough?" It's still early, so don't trust it yet.":'');
 if(!S.picks)$('full').hidden=true;
-if(D.study){const s=D.study,w=x=>Math.round(x*100)+'%',row=(a,n,k,p)=>`<tr><td>${a}</td><td class="r">${n?`${k} of ${n}`:'–'}</td><td class="r ${p<0?'n':'y'}">${n?usd(p):'–'}</td></tr>`,C=Object.entries(s.cities).sort((a,b)=>b[1]-a[1]);$('std').innerHTML=`${s.past&&s.past.nights?`<h2 style="margin-top:26px">Replay of the last ${s.past.nights} nights</h2><p class="dim" style="margin-top:4px;font-size:14.5px">Tonight's betting rule, tried on real old prices and the official highs. Past nights don't promise anything.</p><table><tr><th>Bets</th><th class="r">Right</th><th class="r">Per $1 contract</th></tr>${row('Replay bets',s.past.bets,s.past.wins,s.past.profit)}</table>${s.past.off?`<p style="margin-top:14px">Average miss: <b>${s.past.off[0].toFixed(2)}°</b> before learning, <b>${s.past.off[1].toFixed(2)}°</b> after.${s.past.use?'':' Learning didn\'t help, so it\'s off.'}</p>`:''}${s.past.strict?'<p style="margin-top:8px">The replay lost money, so tonight a bet needs twice the edge.</p>':''}`:''}<h2 style="margin-top:26px">Hidden practice</h2><p class="dim" style="margin-top:4px;font-size:14.5px">One practice bet in every city, every night. ${s.tracked.toLocaleString('en-US')} hourly checks saved so far.</p><table><tr><th>Bets</th><th class="r">Right</th><th class="r">Per $1 contract</th></tr>${row('Hidden practice bets',s.n,s.wins,s.profit)}${row('Main bets (public)',D.score.picks,D.score.wins,D.score.profit)}</table><table><tr><th>If we had bet at</th><th class="r">Right</th><th class="r">Per $1 contract</th></tr>${s.hours.map(h=>row(h.name,h.n,h.wins,h.profit)).join('')}</table><p style="margin-top:16px">It trusts its own odds <b>${w(s.trust)}</b> and the bettors' odds ${w(1-s.trust)}. It started at 50%.</p>${C.length?`<p class="dim" style="font-size:14.5px;margin-top:5px">Most trusted: ${C.slice(0,3).map(c=>`${c[0]} ${w(c[1])}`).join(', ')}. Least: ${C.slice(-3).reverse().map(c=>`${c[0]} ${w(c[1])}`).join(', ')}.</p>`:''}`}
+$('std').innerHTML='<p style="margin-top:16px">Wins, losses and the hourly tracking are in your report on GitHub, in the file my_report.md.</p>';
 {const B=D.board2.sort((a,b)=>a.off-b.off),N2={ours:'High Caller',nws:'Weather Service',nbm:'Blend of Models',lamp:'Aviation model',yr:'Yr (Norway)'};$('lb').hidden=!Object.keys(D.hours).length;$('lrn').textContent='It checks real temperatures against every forecast, every hour.';const m=Math.max(...B.map(b=>b.off),.1);$('lbr').nextElementSibling.hidden=!B.length;$('lbr').innerHTML=B.map(b=>`<div class="lb2"><span>${N2[b.source]}</span><div><i style="width:${b.off/m*100}%"></i></div><span>${b.off.toFixed(1)}° off<br><small class="dim">${Math.abs(b.lean)<.3?'no lean':`runs ${Math.abs(b.lean).toFixed(1)}° ${b.lean<0?'cold':'warm'}`}</small></span></div>`).join('')}
 $('days').innerHTML=Array.from({length:Math.max(30,Math.ceil(N/30)*30)},(_,i)=>{const d=D.daily[i];return`<i class="${d?d.model<d.market?'y':'n':''}"></i>`}).join('');
 $('dl').textContent=N?D.daily.slice(-7).reverse().filter(d=>d.picks).map(d=>`${day(d.date,{weekday:'short'})} ${d.wins}/${d.picks}`).join(' · ')+'. '+'One block per day. Colored: we were closer. Gray: the market was closer.':'One block per day. They fill in as results come in.';
@@ -1273,9 +1354,10 @@ const SC=x=>x>=.65?0:x>=.35?1:2,SN=['looking good','toss-up','in trouble'],SH=['
 {const L=T.filter(x=>x.pick&&x.live&&x.live.pick!=null);if(L.length){$('sb').innerHTML=score3(L.map(x=>SC(x.live.pick)));$('ph').textContent+=': live score';$('ph').nextElementSibling.textContent=`Green is winning, yellow could go either way, red is losing. It changes all day. These are practice picks, not real money.`;
  L.forEach(x=>{const e=$('tb').querySelector(`[data-i="${T.indexOf(x)}"]`),k=SC(x.live.pick);e.style.setProperty('--c',SH[k]);e.querySelector('em').innerHTML=`${mood(x.live.pick)}<small>${Math.round(x.live.so_far)}° so far, ${Math.max(1,Math.min(99,Math.round(x.live.pick*100)))}%</small>`});[...$('tb').children].sort((a,b)=>{const g=e=>{const l=T[+e.dataset.i].live;return l&&l.pick!=null?l.pick:-1};return g(b)-g(a)}).forEach(e=>$('tb').append(e))}}
 {const A=T.filter(x=>x.safe),R=D.safe,lst=(h,n,v)=>v.length?`<p class="lvl">${h}<small>${n}</small></p><div class="txs">${v.sort((a,b)=>a.safe.cost<b.safe.cost?1:-1).map(x=>{const f=x.safe,l=x.live&&x.live.safe,k=l==null?0:SC(l);return`<button class="tx" data-i="${T.indexOf(x)}" style="--c:${SH[k]}"><u>${Math.round(hi(x))}°</u><div><strong>${esc(x.city)}</strong><span><b class="yn">${f.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(f.range)}</span></span></div><em>${l==null?`We say ${pct(f.side==='YES'?f.model:1-f.model)}`:mood(l)}<small>${c(f.cost)}, wins ${cash(win(f.cost))}</small></em></button>`}).join('')}</div>`:'';
-$('safe').hidden=!T.length;$('up').hidden=!D.news.length;$('news').innerHTML=D.news.slice(0,me?2:1).map((n,i)=>`<div class="nw"><time>${esc(n.at)} update</time><span><b>${esc(n.title)}.</b> ${esc(n.short)}.</span>${me?`<pre>${esc(n.post)}</pre><button data-n="${i}">Copy this post</button>`:''}</div>`).join('');$('news').onclick=e=>{const b=e.target.closest('button');if(b)navigator.clipboard.writeText(D.news[+b.dataset.n].post).then(()=>b.textContent='Copied',()=>b.textContent='Press and hold the text to copy')};$('sfr').textContent=A.length?`These win more often, but you win less money. They can still lose. Amounts are for a $10 bet.${R.n?` So far: ${R.wins} of ${R.n} right.`:''}`:T[0].date==='2026-12-16'?'The first ones come out tonight, a little after 8 PM Eastern.':'None today. We only show one when both we and the bettors are very sure.';
-$('sfl').innerHTML=lst('Safe picks','Usually win. You only make a little.',A.filter(x=>!x.safe.mini))+lst('Mini safe picks','Almost always win. Not much of a return, and one loss can erase 10 or more wins.',A.filter(x=>x.safe.mini));
-$('sfl').onclick=e=>{const r=e.target.closest('.tx');if(r){show(+r.dataset.i);$('panel').scrollIntoView({behavior:'smooth',block:'center'})}}}
+$('safe').hidden=!T.length;$('up').hidden=!D.news.length;$('news').innerHTML=D.news.slice(0,me?2:1).map((n,i)=>`<div class="nw"><time>${esc(n.at)} update</time><span><b>${esc(n.title)}.</b> ${esc(n.short)}.</span>${me?`<pre>${esc(n.post)}</pre><button data-n="${i}">Copy this post</button>`:''}</div>`).join('');$('news').onclick=e=>{const b=e.target.closest('button');if(b)navigator.clipboard.writeText(D.news[+b.dataset.n].post).then(()=>b.textContent='Copied',()=>b.textContent='Press and hold the text to copy')};const NOW=D.sure.map(s=>{const i=T.findIndex(x=>x.city===s.city);return`<button class="tx" data-i="${i}" style="--c:#4fe08d"><u>${Math.round(hi(T[i]))}°</u><div><strong>${esc(s.city)}</strong><span><b class="yn">${s.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(s.range)}</span></span></div><em>${Math.min(99,Math.round(s.now*100))}% chance<small>${c(s.cost)}, $10 wins ${cash(win(s.cost))}</small></em></button>`}).join('');
+$('sfn').textContent=A.length+D.sure.length||'';$('sfr').textContent=A.length||NOW?`Very likely, but you win less. They can still lose.${R.n?` Record so far: ${R.wins} of ${R.n} right.`:''}`:'None right now. The sure ones cost so much that there is nothing left to win. This list updates all day.';
+$('sfl').innerHTML=(NOW?`<p class="lvl">Safest right now<small>These change all day and aren't part of our record.</small></p><div class="txs">${NOW}</div>`:'')+lst('Safe picks','Picked last night. Usually win.',A.filter(x=>!x.safe.mini))+lst('Mini safe picks','Picked last night. One loss can erase 10 or more wins.',A.filter(x=>x.safe.mini));
+$('sfl').onclick=e=>{const r=e.target.closest('.tx');if(r){$('safe').removeAttribute('open');show(+r.dataset.i);$('panel').scrollIntoView({behavior:'smooth',block:'center'})}}}
 {const P=D.prev;$('prev').hidden=!P;if(P){const G=P.bets.filter(b=>b.won!=null),W=G.filter(b=>b.won).length,all=G.length===P.bets.length,dn=day(P.date,{weekday:'long'});$('pvh').textContent=all?`${dn}: ${W} of ${G.length} right`:`${dn}'s bets, waiting on official results`;const K=b=>b.won==null?(b.live==null?1:SC(b.live)):b.won?0:2;$('pvs').innerHTML=score3(P.bets.map(K),all?['won','','lost']:SN);
  $('pvb').innerHTML=P.bets.slice().sort((a,b)=>K(a)-K(b)).map(b=>`<div class="tx" style="--c:${SH[K(b)]}"><u>${Math.round(b.f)}°</u><div><strong>${esc(b.city)}</strong><span><b class="yn">${b.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(b.range)}</span></span></div><em>${b.won==null?(b.live==null?'Waiting':mood(b.live)):b.won?'Won':'Lost'}<small>${c(b.cost)}</small></em></div>`).join('')}}
 {const s=T.filter(x=>!x.pick).map(x=>x.city);$('sk').textContent=s.length?`Skipping ${s.join(', ')}.`:''}
