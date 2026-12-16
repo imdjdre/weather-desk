@@ -1,0 +1,63 @@
+# High Caller: my private report
+
+Updated Wednesday, Dec 16 at 11:13 AM Eastern
+
+## Wins and losses
+
+| Bets | Won | Lost | Per $1 contract |
+|---|---|---|---|
+| Main bets (public) | 0 | 0 | +$0.00 |
+| Hidden practice bets | 0 | 0 | +$0.00 |
+| Replay of 54 past nights | 0 | 1 | -$0.67 |
+
+Average miss: 1.81° before learning, 1.83° after. Corrections are on.
+
+It trusts its own odds 10% at night and 50% during the day. The rest goes to the bettors. Both started at 50%.
+
+## Hour by hour
+
+How many bets were ahead at each hour, in each city's own time. Nothing is final until the official high comes out.
+
+| Hour | Main bets ahead | Practice bets ahead |
+|---|---|---|
+| 8 PM (night before) | 8 of 10 | 8 of 10 |
+| 9 PM (night before) | 7 of 10 | 7 of 10 |
+| 10 PM (night before) | 7 of 10 | 7 of 10 |
+| 11 PM (night before) | 6 of 10 | 6 of 10 |
+| 12 AM | 7 of 10 | 7 of 10 |
+| 1 AM | 7 of 10 | 7 of 10 |
+| 2 AM | 7 of 10 | 7 of 10 |
+| 3 AM | 7 of 10 | 7 of 10 |
+| 4 AM | 7 of 10 | 7 of 10 |
+| 5 AM | 7 of 10 | 7 of 10 |
+| 6 AM | 7 of 10 | 7 of 10 |
+| 7 AM | 7 of 10 | 7 of 10 |
+| 8 AM | 6 of 9 | 6 of 9 |
+| 9 AM | 6 of 8 | 6 of 8 |
+| 10 AM | 2 of 4 | 2 of 4 |
+
+## Best time to bet
+
+What the same rule would have done at other times.
+
+| If we had bet at | Won | Lost | Per $1 contract |
+|---|---|---|---|
+| 9 PM the night before | 0 | 0 | +$0.00 |
+| 8 AM | 0 | 0 | +$0.00 |
+| 11 AM | 0 | 0 | +$0.00 |
+| 2 PM | 0 | 0 | +$0.00 |
+
+## Practice bets
+
+| Day | City | Bet | Paid | Result |
+|---|---|---|---|---|
+| 12-16 | Washington DC | No on 46° to 47° | 35¢ | waiting |
+| 12-16 | Seattle | No on 46° to 47° | 49¢ | waiting |
+| 12-16 | San Antonio | No on 67° to 68° | 58¢ | waiting |
+| 12-16 | New Orleans | No on 60° to 61° | 68¢ | waiting |
+| 12-16 | Miami | No on 69° to 70° | 50¢ | waiting |
+| 12-16 | Houston | No on 68° to 69° | 69¢ | waiting |
+| 12-16 | Denver | Yes on 38° or below | 19¢ | waiting |
+| 12-16 | Dallas | No on 67° to 68° | 71¢ | waiting |
+| 12-16 | Boston | No on 60° to 61° | 52¢ | waiting |
+| 12-16 | Atlanta | No on 50° to 51° | 75¢ | waiting |
