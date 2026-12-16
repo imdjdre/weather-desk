@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Wednesday, Dec 16 at 04:19 PM Eastern
+Updated Wednesday, Dec 16 at 04:35 PM Eastern
 
 ## Wins and losses
 
@@ -8,11 +8,11 @@ Updated Wednesday, Dec 16 at 04:19 PM Eastern
 |---|---|---|---|
 | Main bets (public) | 0 | 0 | +$0.00 |
 | Hidden practice bets | 0 | 0 | +$0.00 |
-| Replay of 54 past nights | 0 | 2 | -$1.31 |
+| Test replay of 54 old nights (not your record) | 0 | 2 | -$1.31 |
 
-Average miss: 1.82° before learning, 1.84° after. Corrections are on.
+Average miss: 1.82° before learning, 1.85° after. Corrections are on.
 
-It trusts its own odds 10% at night and 50% during the day. The rest goes to the bettors. Both started at 50%.
+It trusts its own odds 9% at night and 15% during the day. The rest goes to the bettors. It started at 50%.
 
 ## Hourly bets
 
@@ -33,21 +33,21 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 9 PM (night before) | 7 of 10 | 7 of 10 |
 | 10 PM (night before) | 7 of 10 | 7 of 10 |
 | 11 PM (night before) | 6 of 10 | 6 of 10 |
-| 12 AM | 7 of 10 | 7 of 10 |
-| 1 AM | 7 of 10 | 7 of 10 |
-| 2 AM | 7 of 10 | 7 of 10 |
-| 3 AM | 7 of 10 | 7 of 10 |
-| 4 AM | 7 of 10 | 7 of 10 |
-| 5 AM | 7 of 10 | 7 of 10 |
-| 6 AM | 7 of 10 | 7 of 10 |
-| 7 AM | 7 of 10 | 7 of 10 |
-| 8 AM | 7 of 10 | 7 of 10 |
-| 9 AM | 7 of 10 | 7 of 10 |
-| 10 AM | 7 of 10 | 7 of 10 |
-| 11 AM | 6 of 10 | 6 of 10 |
-| 12 PM | 7 of 10 | 7 of 10 |
+| 12 AM | 6 of 10 | 6 of 10 |
+| 1 AM | 5 of 10 | 5 of 10 |
+| 2 AM | 6 of 10 | 6 of 10 |
+| 3 AM | 6 of 10 | 6 of 10 |
+| 4 AM | 5 of 10 | 5 of 10 |
+| 5 AM | 4 of 10 | 4 of 10 |
+| 6 AM | 5 of 10 | 5 of 10 |
+| 7 AM | 4 of 10 | 4 of 10 |
+| 8 AM | 5 of 10 | 5 of 10 |
+| 9 AM | 4 of 10 | 4 of 10 |
+| 10 AM | 2 of 10 | 2 of 10 |
+| 11 AM | 4 of 10 | 4 of 10 |
+| 12 PM | 4 of 10 | 4 of 10 |
 | 1 PM | 4 of 9 | 4 of 9 |
-| 2 PM | 4 of 8 | 4 of 8 |
+| 2 PM | 3 of 8 | 3 of 8 |
 | 3 PM | 2 of 4 | 2 of 4 |
 
 ## Best time to bet
