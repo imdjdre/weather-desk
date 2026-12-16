@@ -2,7 +2,7 @@ name: Nightly forecast
 
 on:
   schedule:
-    - cron: "43 15 * * *"
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions:
