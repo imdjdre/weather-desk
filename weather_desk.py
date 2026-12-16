@@ -50,7 +50,7 @@ FIELDS = ["date", "city", "ticker", "range", "forecast", "spread", "model", "mar
 
 
 def get(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "weather-desk-practice", "Accept": "application/json"})
+    req = urllib.request.Request(url, headers={"User-Agent": "weather-desk/1.0 github.com/imdjdre/weather-desk", "Accept": "application/json"})
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=20) as r:
@@ -133,12 +133,12 @@ def local_date(city, days=0):
 
 
 def target_day():
-    """The day to forecast: tomorrow from 5 PM Eastern, or today in the first hours after midnight.
+    """The day to forecast: tomorrow from 8 PM Eastern, or today in the first hours after midnight.
 
     Any other time returns None, so every day is logged at about the same point.
     """
     now = datetime.now(timezone.utc) - timedelta(hours=5)
-    return now.date() + timedelta(days=1) if now.hour >= 17 else now.date() if now.hour < 3 else None
+    return now.date() + timedelta(days=1) if now.hour >= 20 else now.date() if now.hour < 3 else None
 
 
 def forecast(city, day):
@@ -188,6 +188,59 @@ def scan(city):
     if not markets:
         raise ValueError("that day's market isn't open")
     return analyse(markets, mean, tomorrow.isoformat(), city, spread)
+
+
+def hourly(city, day):
+    """Temperature for each hour of one day from several sources, plus what really happened so far.
+
+    Each source is on its own: if one is down, the rest still show.
+    """
+    station, zone = CITIES[city][1], timezone(timedelta(hours=CITIES[city][2]))
+
+    def fill(pairs):
+        hours = [None] * 24
+        for when, temp in pairs:
+            t = datetime.fromisoformat(when.replace("Z", "+00:00")).astimezone(zone)
+            if t.date() == day and temp is not None:
+                hours[t.hour] = temp if hours[t.hour] is None else max(hours[t.hour], temp)
+        return [None if h is None else round(h, 1) for h in hours]
+
+    def mos(model):
+        rows = get(f"{IEM}/mos.json?station={station}&model={model}")["data"]
+        return [(str(r["ftime"]).replace(" ", "T")[:16] + ":00+00:00", r.get("tmp")) for r in rows]
+
+    f = lambda c: None if c is None else c * 9 / 5 + 32
+    lon, lat = get(f"{NWS}/stations/{station}")["geometry"]["coordinates"]
+    start = datetime(day.year, day.month, day.day, tzinfo=zone).astimezone(timezone.utc)
+    span = f"start={start:%Y-%m-%dT%H:%M:%SZ}&end={start + timedelta(days=1):%Y-%m-%dT%H:%M:%SZ}"
+    sources = {
+        "nws": lambda: [(p["startTime"], float(p["temperature"])) for p in
+                        get(get(f"{NWS}/points/{lat:.4f},{lon:.4f}")["properties"]["forecastHourly"])["properties"]["periods"]],
+        "nbm": lambda: mos("NBS"),
+        "lamp": lambda: mos("LAV"),
+        "yr": lambda: [(p["time"], f(p["data"]["instant"]["details"]["air_temperature"])) for p in
+                       get(f"https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={lat:.4f}&lon={lon:.4f}")["properties"]["timeseries"]],
+        "actual": lambda: [(o["properties"]["timestamp"], f(o["properties"]["temperature"]["value"])) for o in
+                           get(f"{NWS}/stations/{station}/observations?{span}")["features"]],
+    }
+    out = {}
+    for name, load in sources.items():
+        try:
+            out[name] = fill(load())
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            print(f"  {city}: no {name} hourly data ({err})")
+    return {k: v for k, v in out.items() if any(x is not None for x in v)}
+
+
+def hourly_all(today):
+    def one(item):
+        try:
+            return item[0], hourly(item[0], datetime.fromisoformat(item[1]).date())
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            print(f"  {item[0]}: no hourly data ({err})")
+            return item[0], {}
+    with ThreadPoolExecutor(4) as pool:
+        return dict(pool.map(one, sorted({(r["city"], r["date"]) for r in today})))
 
 
 def check(city):
@@ -272,7 +325,7 @@ def score(rows):
     return out
 
 
-def report(today, log, skipped, demo=False):
+def report(today, log, skipped, demo=False, hours=None):
     if not demo:
         log = [r for r in log if r["date"] >= SCORE_FROM]
     days = {}
@@ -293,7 +346,7 @@ def report(today, log, skipped, demo=False):
     data = dict(today=sorted(cities, key=lambda c: c["city"]), score=score(log), daily=[d for d in daily if d["days"]],
                 board=[b for b in board if b["days"]], skipped=skipped, start=SCORE_FROM, enough=ENOUGH_DAYS, demo=demo,
                 recent=[{k: r[k] for k in ("date", "city", "pick", "range", "profit")} for r in graded[:30]],
-                discord=DISCORD, fee=FEE_RATE, updated=f"{now:%B} {now.day}, {now:%I:%M %p} EST")
+                discord=DISCORD, fee=FEE_RATE, hours=hours or {}, updated=f"{now:%B} {now.day}, {now:%I:%M %p} EST")
     page = PAGE.replace("__NAME__", html.escape(NAME))
     page = page.replace("__BANNER__", '<p class="demo">Demo: every number on this page is made up.</p>' if demo else "")
     return page.replace("__GEO__", GEO).replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
@@ -353,7 +406,8 @@ def main():
             raise ValueError("no city could be scanned. The reasons are listed above.")
         out = HERE / "site" / "index.html" if "--site" in sys.argv else REPORT
         out.parent.mkdir(exist_ok=True)
-        out.write_text(report(today, log, skipped), encoding="utf-8")
+        print("Loading hourly forecasts...")
+        out.write_text(report(today, log, skipped, hours=hourly_all(today)), encoding="utf-8")
         if "--site" in sys.argv:
             if day:
                 lines = [f"{c} | {rows[0]['forecast']} | {rows[0]['spread']} | " + (next((r["pick"] + " " + r["range"] for r in rows if r["pick"]), "no call"))
@@ -418,7 +472,7 @@ nav{display:flex;justify-content:space-between;align-items:center;gap:16px;paddi
 table{width:100%;border-collapse:collapse;margin-top:12px}th{font-size:13.5px;font-weight:500;color:var(--dim)}td,th{text-align:left;padding:12px 10px 12px 0;border-bottom:1px solid var(--line)}tr:last-child td{border:0}#picks tbody tr{cursor:pointer}#picks tbody tr:hover td{color:#fff;background:#ffffff0a}td button{padding:0;font-weight:650;text-align:left}
 .chip{display:inline-block;min-width:46px;text-align:center;border-radius:10px;padding:5px 6px;font-weight:700;color:#0b0f14;background:var(--c)}.y{color:var(--win)}.n{color:var(--lose)}.r{text-align:right;padding-right:4px}
 @media(max-width:640px){.wide{display:none}table{font-size:14.5px}td,th{padding-right:9px}td.r,th.r{padding-left:6px;white-space:nowrap}.chip{min-width:40px}.tabs button{padding:8px 10px}}
-.say{font-size:clamp(20px,2vw,24px);font-weight:650;line-height:1.2;margin:2px 0 14px}.go{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:12px;border-radius:16px;background:#fff;color:#0b0f14;font-weight:650;text-decoration:none;text-align:center}.go:hover{background:#ffffffd9}.risk{--c:#84e3ab;margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}.r1{--c:#f6cd56}.r2{--c:#ffa15c}.r3{--c:#ff8072}.risk>div:first-child{display:flex;justify-content:space-between}.risk b{color:var(--c);font-weight:650}.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:8px 0}.seg i{height:8px;border-radius:9px;background:#ffffff1c}.r0 i:nth-child(-n+1),.r1 i:nth-child(-n+2),.r2 i:nth-child(-n+3),.r3 i{background:var(--c)}.ten{display:grid;grid-template-columns:1.5fr 1fr;gap:10px;margin-top:14px;padding-top:13px;border-top:1px solid var(--line);font-size:14px}.ten b{display:block;font-size:19px;font-weight:650;line-height:1.25}.cmp{display:grid;gap:9px}.cmp div{display:grid;grid-template-columns:64px 1fr 42px;gap:10px;align-items:center}.cmp u{height:9px;border-radius:9px;background:#ffffff1c;text-decoration:none}.cmp i{display:block;height:100%;border-radius:9px;background:var(--c);transition:width .5s cubic-bezier(.2,.8,.2,1)}.cmp b{text-align:right;font-weight:650}
+.say{font-size:clamp(20px,2vw,24px);font-weight:650;line-height:1.2;margin:2px 0 14px}.go{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:12px;border-radius:16px;background:#fff;color:#0b0f14;font-weight:650;text-decoration:none;text-align:center}.go:hover{background:#ffffffd9}.risk{--c:#84e3ab;margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}.r1{--c:#f6cd56}.r2{--c:#ffa15c}.r3{--c:#ff8072}.risk>div:first-child{display:flex;justify-content:space-between}.risk b{color:var(--c);font-weight:650}.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:8px 0}.seg i{height:8px;border-radius:9px;background:#ffffff1c}.r0 i:nth-child(-n+1),.r1 i:nth-child(-n+2),.r2 i:nth-child(-n+3),.r3 i{background:var(--c)}.src{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0 6px}.src div{border-left:4px solid var(--c);padding:2px 0 2px 11px;font-size:14px;line-height:1.3}.src b{display:block;font-size:24px;font-weight:600;line-height:1.2}#hc{display:block;width:100%;height:270px;touch-action:pan-y;cursor:crosshair}@media(max-width:600px){.src{grid-template-columns:1fr 1fr}}.ten{display:grid;grid-template-columns:1.5fr 1fr;gap:10px;margin-top:14px;padding-top:13px;border-top:1px solid var(--line);font-size:14px}.ten b{display:block;font-size:19px;font-weight:650;line-height:1.25}.cmp{display:grid;gap:9px}.cmp div{display:grid;grid-template-columns:64px 1fr 42px;gap:10px;align-items:center}.cmp u{height:9px;border-radius:9px;background:#ffffff1c;text-decoration:none}.cmp i{display:block;height:100%;border-radius:9px;background:var(--c);transition:width .5s cubic-bezier(.2,.8,.2,1)}.cmp b{text-align:right;font-weight:650}
 .rec{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:14px 40px;align-items:center}.rec .v{font-size:clamp(32px,4vw,50px);font-weight:500;letter-spacing:-.03em;line-height:1.1;margin:4px 0}.rec .days{margin-top:0}@media(max-width:760px){.rec{grid-template-columns:1fr}}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 40px;margin-top:14px}.steps strong{display:block}@media(max-width:760px){.steps{grid-template-columns:1fr}}
 details>summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:18px;font-weight:650;min-height:30px}summary::-webkit-details-marker{display:none}summary::after{content:"+";font-size:26px;font-weight:400;line-height:1}details[open]>summary::after{content:"–"}details .in{margin-top:16px}.two{display:grid;grid-template-columns:1.3fr 1fr;gap:30px 44px}.two>div{overflow-x:auto}@media(max-width:1000px){.two{grid-template-columns:1fr}}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:20px}.tiles .v{font-size:clamp(24px,3vw,38px);font-weight:500;line-height:1.2}
@@ -433,13 +487,14 @@ __BANNER__
 <div class="c s4 now" id="panel" aria-live="polite"></div>
 <div class="c s8 mapc"><div class="map" id="map"><canvas id="cv" width="1950" height="1220" role="img" aria-label="Map of forecast high temperatures across the United States"></canvas></div><div class="key"><span id="lo"></span><i id="ramp"></i><span id="hi"></span><span>Colors between cities are estimated</span></div></div>
 <div class="c s12 strip" id="strip"></div>
+<div class="c s12" id="hr"><div class="h"><h2 id="hh"></h2><span class="dim" id="hd" style="font-size:14.5px"></span></div><div class="src" id="src"></div><svg id="hc" role="img" aria-label="Hourly temperature from each source"></svg><p class="dim" id="hn" style="font-size:14px;margin-top:8px"></p></div>
 <div class="c s12 rec"><div><h2>Our record</h2><p class="v" id="rv"></p><p class="dim" id="rp"></p></div><div><div class="days" id="days" aria-hidden="true"></div><small class="dim" id="dl"></small></div></div>
 <div class="c s12"><h2>How it works</h2><div class="steps"><p><strong>1. We forecast the high</strong><span class="dim">We combine two official forecasts for the exact spot each market measures. One of them blends many weather models and says how sure it is.</span></p><p><strong>2. We check the market</strong><span class="dim">People trade on the weather at Kalshi. Their prices show what they expect.</span></p><p><strong>3. We make a call</strong><span class="dim">If the price looks off, we say so. Most days, most cities get no call. The next night we post whether we were right.</span></p></div></div>
 <details class="c s12" id="picks"><summary id="ph"></summary><div class="in"><table><thead><tr><th>High</th><th>City</th><th>Our call</th><th class="r">Us</th><th class="r">Risk</th></tr></thead><tbody id="tb"></tbody></table><small class="dim" id="skip"></small></div></details>
 <details class="c s12"><summary id="ot"></summary><div class="in"><span class="leg"><span><i style="--c:var(--t)"></i>Us</span><span><i style="--c:var(--mk)"></i>Market</span></span><div class="odds" id="odds"></div><small class="dim">Percent chance of each high temperature.</small></div></details>
 <details class="c s12" id="full"><summary>Full results</summary><div class="in"><div class="tiles"><div><span class="dim">Our top range hit</span><p class="v" id="v0"></p></div><div><span class="dim">Market's top range hit</span><p class="v" id="v1"></p></div><div><span class="dim">Practice profit</span><p class="v" id="v3"></p></div></div><svg id="line" role="img" aria-label="Running practice profit by day"></svg><small class="dim">Running practice profit, one contract per pick, after fees. No real money.</small><div class="two" style="margin-top:28px"><div id="board"></div><div id="recent"></div></div></div></details>
 </div></div>
-<footer><div class="w dim"><p>Practice calls only. We don't trade real money on these, and this is not financial advice. The $10 examples are estimates: they use the price when this page was updated and include Kalshi's fee, and prices move. Trading on Kalshi can lose you money and is for adults 18 and over. <span id="ft"></span></p><p>Forecasts: National Weather Service and National Blend of Models, via Iowa State University. Prices and results: Kalshi. Not affiliated with either.</p></div></footer>
+<footer><div class="w dim"><p>Practice calls only. We don't trade real money on these, and this is not financial advice. The $10 examples are estimates: they use the price when this page was updated and include Kalshi's fee, and prices move. Trading on Kalshi can lose you money and is for adults 18 and over. <span id="ft"></span></p><p>Forecasts: National Weather Service, with its National Blend of Models and aviation model (LAMP) via Iowa State University, and MET Norway, which runs Yr (CC BY 4.0). Prices and results: Kalshi. Not affiliated with either.</p></div></footer>
 <script>{
 const D=__DATA__,G=__GEO__,$=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const pct=x=>Math.round(x*100)+'%',c=x=>Math.round(x*100)+'¢',usd=x=>(x<0?'-':'+')+'$'+Math.abs(x).toFixed(2);
@@ -473,9 +528,22 @@ function show(i){cur=(i+T.length)%T.length;const t=T[cur],p=t.pick,mx=Math.max(.
  $('panel').innerHTML=`<div class="h"><div><h2>${esc(t.city)}</h2><span class="dim">Forecast high</span></div><div class="arrows"><button id="pv" aria-label="Previous city">←</button><button id="nx" aria-label="Next city">→</button></div></div><div class="temp">${Math.round(t.f)}°</div><div class="pick">${p?`<span class="dim">Our call for ${day(t.date,{month:'short',day:'numeric'})}</span><p class="say" style="margin-bottom:6px">${call(p)}</p><p class="dim" style="font-size:14.5px;margin-bottom:14px">You win if the official high at ${esc(SPOT[t.city]||t.city)} is ${p.side==='YES'?'':'anything except '}${esc(p.range)}.</p><div class="cmp"><div><span>Us</span><u><i style="--c:var(--t);width:${side(t)*100}%"></i></u><b>${pct(side(t))}</b></div><div><span>Market</span><u><i style="--c:var(--mk);width:${p.cost*100}%"></i></u><b>${pct(p.cost)}</b></div></div>${odds(p)<.5?`<small class="dim" style="display:block;margin-top:9px">Probably won't happen, but we think it's likelier than the market does.</small>`:''}<div class="risk r${risk(p).k}"><div><span>Risk</span><b>${risk(p).name}</b></div><div class="seg"><i></i><i></i><i></i><i></i></div><small class="dim">Loses about ${Math.max(1,Math.round(risk(p).l*10))} in 10 times, averaging our odds and the market's.</small></div><div class="ten"><div><span class="dim">On Kalshi, tap</span><b>${p.side==='YES'?'Yes':'No'} on ${esc(p.range)}</b></div><div><span class="dim">$10 could win</span><b class="y">${cash(win(p.cost))}</b></div></div>`:`<span class="dim">Our call</span><p class="say" style="margin-bottom:0">${test?`Calls start ${day(D.start,{month:'long',day:'numeric'})}.`:"No call. Nothing stands out here."}</p>`}</div>${t.event?`<a class="go" href="${esc(link(t))}" target="_blank" rel="noopener">See ${esc(t.city)} on Kalshi ↗</a>`:''}`;
  $('ot').textContent=`All the odds for ${t.city}`;
  $('odds').innerHTML=t.rows.map(r=>`<div class="${p&&p.range===r.range?'pk':''}"><div class="pair"><i style="--c:var(--t);height:${r.model/mx*88}%"><em>${Math.round(r.model*100)}</em></i><i style="--c:var(--mk);height:${r.market/mx*88}%"><em>${Math.round(r.market*100)}</em></i></div><div class="lb">${esc(r.range)}</div></div>`).join('');
- $('pv').onclick=()=>{show(cur-1);$('pv').focus()};$('nx').onclick=()=>{show(cur+1);$('nx').focus()};
+ hours();$('pv').onclick=()=>{show(cur-1);$('pv').focus()};$('nx').onclick=()=>{show(cur+1);$('nx').focus()};
  document.querySelectorAll('.pin').forEach(e=>e.classList.toggle('on',+e.dataset.i===cur));
  document.querySelectorAll('#strip button').forEach((e,k)=>{e.setAttribute('aria-pressed',k===cur);if(k===cur){const s=$('strip');s.scrollTo({left:e.offsetLeft-s.offsetLeft-s.clientWidth/2+e.clientWidth/2,behavior:'smooth'})}});fit()}
+const SRC=[['nws','Weather Service','#f6cd56'],['nbm','Blend of Models','#6fc3ff'],['lamp','Aviation model','#c9a2ff'],['yr','Yr (Norway)','#84e3ab'],['actual','Real so far','#ffffff']],clock=h=>h===0?'12 AM':h<12?h+' AM':h===12?'12 PM':h-12+' PM';
+function hours(at){const t=T[cur],H=D.hours[t.city]||{},L=SRC.filter(s=>H[s[0]]);$('hr').hidden=!L.length;if(!L.length)return;
+ const all=L.flatMap(s=>H[s[0]]).filter(v=>v!=null),lo=Math.floor(Math.min(...all)/5)*5,hi=Math.ceil((Math.max(...all)+.5)/5)*5,s=$('hc'),w=s.clientWidth,h=270,X=i=>34+i/23*(w-46),Y=v=>12+(hi-v)/(hi-lo)*(h-44);if(w<80)return;
+ $('hh').textContent=`Hour by hour in ${t.city}`;$('hd').textContent=at==null?'Highest of the day':clock(at);
+ $('src').innerHTML=L.map(([k,n,c])=>{const v=at==null?Math.max(...H[k].filter(x=>x!=null)):H[k][at];return`<div style="--c:${c}">${n}<b>${v==null?'–':Math.round(v)+'°'}</b></div>`}).join('');
+ let g='';for(let v=lo;v<=hi;v+=5)g+=`<line x1="34" x2="${w-12}" y1="${Y(v)}" y2="${Y(v)}" stroke="#fff" stroke-opacity=".1"/><text x="0" y="${Y(v)+4}" fill="#a9b5bc" font-size="12.5">${v}°</text>`;
+ for(const i of w<560?[0,6,12,18]:[0,3,6,9,12,15,18,21])g+=`<text x="${X(i)}" y="${h-6}" fill="#a9b5bc" font-size="12.5" text-anchor="${i?'middle':'start'}">${clock(i)}</text>`;
+ if(at!=null)g+=`<line x1="${X(at)}" x2="${X(at)}" y1="8" y2="${h-28}" stroke="#fff" stroke-opacity=".5"/>`;
+ for(const[k,,c]of L){const p=H[k].map((v,i)=>v==null?null:[X(i).toFixed(1),Y(v).toFixed(1)]).filter(Boolean);g+=`<polyline points="${p.join(' ')}" fill="none" stroke="${c}" stroke-width="${k==='actual'?4:2.4}" stroke-linejoin="round" stroke-linecap="round"/>`;if(p.length===1||k==='actual'){const e=p[p.length-1];g+=`<circle cx="${e[0]}" cy="${e[1]}" r="5" fill="${c}"/>`}}
+ s.innerHTML=g;const hs=L.filter(x=>x[0]!=='actual').map(x=>Math.max(...H[x[0]].filter(v=>v!=null))),gap=Math.round(Math.max(...hs)-Math.min(...hs));
+ $('hn').textContent=`${hs.length<2?'':gap<=1?'The forecasts agree. ':gap<=3?`The forecasts are up to ${gap}° apart. `:`The forecasts are ${gap}° apart, so this city is hard to call. `}Forecasts only cover hours that hadn't happened at the last update. "Real so far" isn't the official reading.`}
+$('hc').onpointermove=$('hc').onpointerdown=e=>{const b=$('hc').getBoundingClientRect();hours(Math.max(0,Math.min(23,Math.round((e.clientX-b.left-34)/(b.width-46)*23))))};$('hc').onpointerleave=()=>hours();
+new ResizeObserver(()=>T.length&&hours()).observe($('hc'));
 $('strip').innerHTML=T.map((t,i)=>`<button data-i="${i}"><i style="--c:${rgb(vis(t.f))}"></i><b>${Math.round(t.f)}°</b>${esc(t.city)}</button>`).join('');
 $('strip').onclick=e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)};
 if(T.length)show(cur);else['panel','strip','picks'].forEach(i=>$(i).hidden=true);
