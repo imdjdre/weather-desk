@@ -63,9 +63,14 @@ jobs:
             echo "The wait timer isn't set, so this stops here instead of looping."
             exit 0
           fi
-          newest=$(gh run list --workflow nightly.yml --limit 1 --json databaseId -q '.[0].databaseId')
+          # cancelled updates don't count: they can't carry anything on
+          newest=$(gh run list --workflow nightly.yml --limit 20 --json databaseId,conclusion -q '[.[] | select(.conclusion != "cancelled")][0].databaseId')
           if [ "$newest" != "$GITHUB_RUN_ID" ]; then
             echo "A newer update is already carrying on."
             exit 0
           fi
-          gh workflow run nightly.yml --ref main
+          for try in 1 2 3; do
+            gh workflow run nightly.yml --ref main && exit 0
+            sleep 20
+          done
+          exit 1
