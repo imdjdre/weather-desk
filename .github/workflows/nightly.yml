@@ -2,7 +2,7 @@ name: Nightly forecast
 
 on:
   schedule:
-    - cron: "7,37 * * * *"
+    - cron: "7,37 * * * *"      # backup: GitHub often skips these
   workflow_dispatch:
 
 permissions:
@@ -10,19 +10,20 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: nightly
-  cancel-in-progress: false
-
 jobs:
   forecast:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: nightly
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main
       - name: Grade yesterday, forecast tomorrow
         run: python3 weather_desk.py --site
       - name: Save the record
@@ -30,9 +31,8 @@ jobs:
           git config user.name "weather-desk"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add weather_log.csv
-                    git diff --cached --quiet || git commit -m "Nightly results"
+          git diff --cached --quiet || git commit -m "Nightly results"
           git pull --rebase -X theirs origin main
-          git push
           git push
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -40,3 +40,32 @@ jobs:
       - name: Publish the page
         id: deploy
         uses: actions/deploy-pages@v5
+
+  # Each update starts the next one. The wait comes from the "timer" environment
+  # (Settings > Environments > timer > Wait timer), so nothing runs while it waits.
+  next:
+    needs: forecast
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: timer
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Start the next update
+        run: |
+          ended=$(gh run view "$GITHUB_RUN_ID" --json jobs -q '.jobs[] | select(.name == "forecast") | .completedAt')
+          waited=$(( $(date +%s) - $(date -d "$ended" +%s) ))
+          if [ "$waited" -lt 600 ]; then
+            echo "The wait timer isn't set, so this stops here instead of looping."
+            exit 0
+          fi
+          newest=$(gh run list --workflow nightly.yml --limit 1 --json databaseId -q '.[0].databaseId')
+          if [ "$newest" != "$GITHUB_RUN_ID" ]; then
+            echo "A newer update is already carrying on."
+            exit 0
+          fi
+          gh workflow run nightly.yml --ref main
