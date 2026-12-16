@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Wednesday, Dec 16 at 11:13 AM Eastern
+Updated Wednesday, Dec 16 at 04:19 PM Eastern
 
 ## Wins and losses
 
@@ -8,11 +8,20 @@ Updated Wednesday, Dec 16 at 11:13 AM Eastern
 |---|---|---|---|
 | Main bets (public) | 0 | 0 | +$0.00 |
 | Hidden practice bets | 0 | 0 | +$0.00 |
-| Replay of 54 past nights | 0 | 1 | -$0.67 |
+| Replay of 54 past nights | 0 | 2 | -$1.31 |
 
-Average miss: 1.81° before learning, 1.83° after. Corrections are on.
+Average miss: 1.82° before learning, 1.84° after. Corrections are on.
 
 It trusts its own odds 10% at night and 50% during the day. The rest goes to the bettors. Both started at 50%.
+
+## Hourly bets
+
+| City | Days | Hours | They run warm by | How much we listen |
+|---|---|---|---|---|
+| New York | 1 | 0 | +0.0° | 0% |
+| Chicago | 1 | 0 | +0.0° | 0% |
+| Miami | 1 | 0 | +0.0° | 0% |
+| Los Angeles | 1 | 0 | +0.0° | 0% |
 
 ## Hour by hour
 
@@ -32,9 +41,14 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 5 AM | 7 of 10 | 7 of 10 |
 | 6 AM | 7 of 10 | 7 of 10 |
 | 7 AM | 7 of 10 | 7 of 10 |
-| 8 AM | 6 of 9 | 6 of 9 |
-| 9 AM | 6 of 8 | 6 of 8 |
-| 10 AM | 2 of 4 | 2 of 4 |
+| 8 AM | 7 of 10 | 7 of 10 |
+| 9 AM | 7 of 10 | 7 of 10 |
+| 10 AM | 7 of 10 | 7 of 10 |
+| 11 AM | 6 of 10 | 6 of 10 |
+| 12 PM | 7 of 10 | 7 of 10 |
+| 1 PM | 4 of 9 | 4 of 9 |
+| 2 PM | 4 of 8 | 4 of 8 |
+| 3 PM | 2 of 4 | 2 of 4 |
 
 ## Best time to bet
 
