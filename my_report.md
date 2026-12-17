@@ -1,13 +1,13 @@
 # High Caller: my private report
 
-Updated Thursday, Dec 17 at 10:15 AM Eastern
+Updated Thursday, Dec 17 at 10:41 AM Eastern
 
 ## Wins and losses
 
 | Bets | Won | Lost | Per $1 contract |
 |---|---|---|---|
-| Main bets (public) | 4 | 5 | -$1.15 |
-| Hidden practice bets | 4 | 5 | -$1.15 |
+| Main bets (public) | 5 | 5 | -$0.66 |
+| Hidden practice bets | 5 | 5 | -$0.66 |
 | Test replay of 55 old nights (not your record) | 0 | 2 | -$1.31 |
 
 Average miss: 1.83° before learning, 1.85° after. Corrections are on.
@@ -19,9 +19,9 @@ It trusts its own odds 9% at night and 14% during the day. The rest goes to the 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
 | New York | 2 | 8 | -0.8° | 0% |
-| Chicago | 2 | 10 | -0.5° | 0% |
-| Miami | 2 | 11 | -0.5° | 0% |
-| Los Angeles | 2 | 8 | +0.1° | 0% |
+| Chicago | 2 | 11 | -0.6° | 0% |
+| Miami | 2 | 12 | -0.5° | 0% |
+| Los Angeles | 2 | 9 | -0.1° | 0% |
 
 ## Hour by hour
 
@@ -80,7 +80,7 @@ What the same rule would have done at other times.
 | 12-17 | Austin | No on 63° to 64° | 87¢ | waiting |
 | 12-17 | Atlanta | No on 49° or below | 84¢ | waiting |
 | 12-16 | Washington DC | No on 46° to 47° | 35¢ | lost |
-| 12-16 | Seattle | No on 46° to 47° | 49¢ | waiting |
+| 12-16 | Seattle | No on 46° to 47° | 49¢ | **won** |
 | 12-16 | San Antonio | No on 67° to 68° | 58¢ | lost |
 | 12-16 | New Orleans | No on 60° to 61° | 68¢ | **won** |
 | 12-16 | Miami | No on 69° to 70° | 50¢ | **won** |
