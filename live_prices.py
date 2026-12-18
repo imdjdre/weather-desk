@@ -55,12 +55,13 @@ def one(event):
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "live-out")
     out.mkdir(exist_ok=True)
-    stop = time.time() + RUN_FOR
+    stop, last = time.time() + RUN_FOR, None
     while time.time() < stop:
         began = time.time()
         with ThreadPoolExecutor(4) as pool:
             got = {e: m for e, m in pool.map(one, events()) if m}
-        if got:
+        if got and got != last:          # only save when a price moved, so browsers can reuse what they have
+            last = got
             (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "m": got}, separators=(",", ":")))
             subprocess.run(["git", "-C", str(out), "add", "live.json"], check=True)
             subprocess.run(["git", "-C", str(out), "commit", "-q", "--amend", "--allow-empty", "-m", "Live prices"], check=True)
