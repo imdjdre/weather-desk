@@ -1,16 +1,29 @@
 # High Caller: my private report
 
-Updated Thursday, Dec 17 at 08:54 PM Eastern
+Updated Thursday, Dec 17 at 09:15 PM Eastern
 
 ## Wins and losses
 
 | Bets | Won | Lost | Per $1 contract |
 |---|---|---|---|
 | Main bets (public) | 5 | 5 | -$0.66 |
+| Picks of the day (on the site) | 5 | 5 | -$0.66 |
 | Hidden practice bets | 5 | 5 | -$0.66 |
 | Test replay of 55 old nights (not your record) | 0 | 2 | -$1.31 |
 
 Average miss: 1.84° before learning, 1.86° after. Corrections are on.
+
+## When to release
+
+Past nights replayed at five times of day, betting our way at Kalshi's real prices.
+
+| Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
+|---|---|---|---|---|
+| 11 AM the day before | 287 of 807 | 408 of 807 | 84 of 126 | -4.2% |
+| 3 PM the day before | 287 of 807 | 425 of 807 | 75 of 123 | -12.4% |
+| 9 PM the day before | 290 of 822 | 459 of 822 | 87 of 139 | -10.0% |
+| 8 AM that day | 318 of 822 | 502 of 822 | 62 of 104 | -13.7% |
+| 11 AM that day | 303 of 807 | 513 of 807 | 55 of 88 | -10.3% |
 
 It trusts its own odds 9% at night and 14% during the day. The rest goes to the bettors. It started at 50%.
 
@@ -20,7 +33,7 @@ It trusts its own odds 9% at night and 14% during the day. The rest goes to the 
 |---|---|---|---|---|
 | New York | 2 | 13 | -0.9° | 0% |
 | Chicago | 2 | 21 | -0.6° | 0% |
-| Miami | 2 | 22 | -0.6° | 0% |
+| Miami | 2 | 22 | -0.7° | 0% |
 | Los Angeles | 2 | 19 | -0.6° | 0% |
 
 ## Hour by hour
@@ -29,6 +42,7 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 
 | Hour | Main bets ahead | Practice bets ahead |
 |---|---|---|
+| 8 PM (night before) | - | 6 of 6 |
 
 ## Best time to bet
 
