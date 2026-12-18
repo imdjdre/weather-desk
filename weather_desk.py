@@ -56,10 +56,11 @@ IEM = "https://mesonet.agron.iastate.edu/api/1"   # serves the National Blend of
 HERE = Path(__file__).resolve().parent
 LOG, REPORT = HERE / "weather_log.csv", HERE / "report.html"
 PAST = HERE / "past_nights.csv"    # finished nights: the forecast, Kalshi's 9 PM prices and the official high
+RELEASE = HERE / "release_test.csv"  # past nights priced at several times of day, to find the best time to release
 TRACK = HERE / "track_log.csv"    # behind the scenes: our odds and the price of every range, every hour
 NEWS = HERE / "news.json"         # the 5:30 PM score and 8:30 PM picks announcements
 HOURS = HERE / "hourly_log.csv"   # what each source said, hour by hour, and what really happened
-FIELDS = ["date", "city", "ticker", "range", "forecast", "spread", "model", "market", "pick", "cost", "result", "profit", "safe", "safe_cost", "raw", "practice", "practice_cost"]
+FIELDS = ["date", "city", "ticker", "range", "forecast", "spread", "model", "market", "pick", "cost", "result", "profit", "safe", "safe_cost", "raw", "practice", "practice_cost", "daily", "daily_cost", "guess"]
 
 
 def get(url, text=False):
@@ -128,7 +129,7 @@ def analyse(markets, mean, day, city, spread=SPREAD, trust=TRUST, min_edge=MIN_E
     rows, best, sure, trial = [], None, None, None
     for i, (m, (bid, ask), raw, p) in enumerate(zip(markets, quotes, raws, mixed)):
         row = dict(date=day, city=city, ticker=m["ticker"], range=label(m), forecast=mean, spread=spread, model=p, market=fair[i],
-                   pick="", cost="", result="", profit="", safe="", safe_cost="", raw=raw, practice="", practice_cost="")
+                   pick="", cost="", result="", profit="", safe="", safe_cost="", raw=raw, practice="", practice_cost="", daily="", daily_cost="", guess="")
         row["_sort"] = float(m["floor_strike"] if m.get("floor_strike") is not None else -999)
         rows.append(row)
         for side, cost, chance, alone in (("YES", ask, p, raw), ("NO", 1 - bid, 1 - p, 1 - raw)):
@@ -737,16 +738,22 @@ def my_report(log, today, saved, brain, stats):
     """Your own page of results. GitHub shows it nicely; the website never links to it or includes it."""
     w, cash = (lambda x: f"{x:.0%}"), (lambda x: f"{'-' if x < 0 else '+'}${abs(x):.2f}")
     scored = [r for r in log if r["date"] >= SCORE_FROM]
-    main, past = score(scored), stats["past"]
+    main, past, shown = score(scored), stats["past"], score(public(scored))
     out = [f"# {NAME}: my private report", "", f"Updated {eastern():%A, %b %d at %I:%M %p} Eastern", "", "## Wins and losses", "",
            "| Bets | Won | Lost | Per $1 contract |", "|---|---|---|---|",
            f"| Main bets (public) | {main['wins']} | {main['picks'] - main['wins']} | {cash(main['profit'])} |",
+           f"| Picks of the day (on the site) | {shown['wins']} | {shown['picks'] - shown['wins']} | {cash(shown['profit'])} |",
            f"| Hidden practice bets | {stats['wins']} | {stats['n'] - stats['wins']} | {cash(stats['profit'])} |",
            f"| Test replay of {past['nights']} old nights (not your record) | {past['wins']} | {past['bets'] - past['wins']} | {cash(past['profit'])} |", ""]
     if past["problem"]:
         out += [f"**Past nights didn't load:** {past['problem']}", ""]
     if past["off"]:
         out += [f"Average miss: {past['off'][0]:.2f}° before learning, {past['off'][1]:.2f}° after. Corrections are {'on' if past['use'] else 'off, because they did not help'}.", ""]
+    if brain.get("release"):
+        out += ["## When to release", "", "Past nights replayed at five times of day, betting our way at Kalshi's real prices.", "",
+                "| Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |", "|---|---|---|---|---|"]
+        out += [f"| {t['name']} | {t['us']} of {t['n']} | {t['them']} of {t['n']} | {t['wins']} of {t['bets']} | {t['profit'] / t['paid'] if t['paid'] else 0:+.1%} |" for t in brain["release"]]
+        out += [""]
     out += [f"It trusts its own odds {w(brain['trust'])} at night and {w(brain['live'])} during the day. The rest goes to the bettors. It started at {w(TRUST)}.", ""]
 
     if BETS:
@@ -812,7 +819,7 @@ def safe_now(rows, odds, prices):
         if not quote or r["pick"] or r["safe"]:
             continue
         for side, cost, chance in (("YES", quote[0], p), ("NO", quote[1], 1 - p)):
-            if SAFE_PRICE[0] <= cost <= SAFE_PRICE[2] and chance >= SAFE_CHANCE and (best is None or chance > best["now"]):
+            if SAFE_PRICE[0] <= cost <= SAFE_PRICE[2] and chance >= SAFE_CHANCE and chance - cost - fee(cost) > 0 and (best is None or chance > best["now"]):
                 best = dict(city=r["city"], side=side, range=r["range"], cost=cost, now=chance)
     return best
 
@@ -858,20 +865,98 @@ def full_days(book):
     return max(n.values(), default=0)
 
 
-TOP_PICK = (0.70, 0.90)          # a top pick needs at least this chance, and can't cost more than this
+TOP_PICK = (0.70, 0.90)          # a pick of the day needs at least this chance, and can't cost more than this
+PICKS_A_DAY = 5
+EVERY = 27                       # minutes between updates (the timer's 25-minute wait plus the run), shown at the bottom of the site
 
 
-def top_now(rows, odds, prices):
-    """The bet in this city we most expect to win right now, if it still pays something. Never on the record."""
-    best = None
-    for r, p in zip(rows, odds):
+def worth(chance, cost):
+    """Expected profit for each dollar bet, if our chance is right."""
+    paid = cost + fee(cost)
+    return (chance - paid) / paid
+
+
+def best_bet(rows, odds, prices):
+    """The likely winner in this city with the best expected profit: (worth, row, side, cost), or nothing."""
+    top, best = max(range(len(rows)), key=lambda i: odds[i]), None
+    for i, (r, p) in enumerate(zip(rows, odds)):
         quote = (prices or {}).get(r["ticker"])
         if not quote:
             continue
         for side, cost, chance in (("YES", quote[0], p), ("NO", quote[1], 1 - p)):
-            if 0.05 < cost <= TOP_PICK[1] and chance >= TOP_PICK[0] and (best is None or chance > best["now"]):
-                best = dict(city=r["city"], side=side, range=r["range"], cost=cost, now=round(chance, 3))
+            if side == "NO" and i == top:
+                continue                           # never bet against the likeliest range
+            if 0.05 < cost <= TOP_PICK[1] and chance >= TOP_PICK[0] and (best is None or worth(chance, cost) > best[0]):
+                best = (worth(chance, cost), r, side, cost)
     return best
+
+
+def our_degrees(rows, now, market, trust):
+    """Our prediction: the forecast mixed with what bettors expect, never below what it has already reached."""
+    high, theirs = now["high"] if now else rows[0]["forecast"], market_degrees(rows, market)
+    mixed = high if theirs is None else trust * high + (1 - trust) * theirs
+    return round(max(mixed, now["so_far"]) if now else mixed, 1)
+
+
+def release(today, prices, brain):
+    """Lock in the picks of the day, once, with the prices at that moment. They're all graded, win or lose.
+
+    It won't pick after 10 AM Eastern on the day itself, when the weather has already given some answers away.
+    """
+    if not today or any(r["daily"] for r in today):
+        return
+    day, clock, cities = today[0]["date"], eastern(), group(today)
+    if day < SCORE_FROM or clock.strftime("%Y-%m-%dT%H") >= f"{day}T10" or len(cities) < 15:
+        return
+    found = []
+    for (city, _), rows in cities.items():
+        trust = trust_in(brain, city)
+        _, odds, market = moving(rows, None, {}, prices, trust)
+        for r in rows:
+            r["guess"] = our_degrees(rows, None, market, trust)
+        main = next((r for r in rows if r["pick"]), None)
+        best = (9.0, main, main["pick"], main["cost"]) if main else best_bet(rows, odds, prices)
+        if best:
+            found.append(best)
+    found.sort(key=lambda x: -x[0])
+    for _, r, side, cost in found[:max(PICKS_A_DAY, sum(x[0] == 9.0 for x in found))]:
+        r["daily"], r["daily_cost"] = side, cost
+
+
+def public(rows):
+    """What the website shows and counts: the picks of the day. Days before those existed keep their main bets."""
+    days, out = {r["date"] for r in rows if r["daily"]}, []
+    for r in rows:
+        r = dict(r)
+        if r["date"] in days:
+            r["pick"], r["cost"], r["profit"] = r["daily"], r["daily_cost"], ""
+            if r["pick"] and r["result"]:
+                r["profit"] = round((r["pick"].lower() == r["result"]) - r["cost"] - fee(r["cost"]), 4)
+        out.append(r)
+    return out
+
+
+def temp_now(city, book):
+    """The latest reading from the city's station, if it's from the last three hours."""
+    local = datetime.now(timezone.utc) + timedelta(hours=CITIES[city][2])
+    real = (book or {}).get((local.date().isoformat(), city, "actual"))
+    if real:
+        for h in range(local.hour, max(-1, local.hour - 4), -1):
+            if real["hours"][h] is not None:
+                return round(real["hours"][h])
+    return None
+
+
+def all_days(log, current, book):
+    """Every day so far with its picks: won, lost, or still going (with its odds from real temperatures)."""
+    days = {}
+    for (city, date), rows in sorted(group(log).items(), key=lambda x: (x[0][1], x[0][0])):
+        bets, p = days.setdefault(date, []), next((r for r in rows if r["pick"]), None)
+        if p:
+            now = live(rows, book, {}) if book and not p["result"] and date != current else None
+            bets.append(dict(city=city, side=p["pick"], range=p["range"], cost=p["cost"], won=p["profit"] > 0 if p["result"] else None,
+                             profit=p["profit"] if p["result"] else None, live=now and now["pick"]))
+    return [dict(date=d, bets=b) for d, b in days.items()]
 
 
 def decided(rows, prices):
@@ -963,7 +1048,7 @@ def announce(today, book, prices=None, brain=None):
                    short=f"{len(picks)} bet{'s' * (len(picks) != 1)}" + (f" and {len(safe)} safer pick{'s' * (len(safe) != 1)}" if safe else ""),
                    post="\n".join([f"{NAME} picks for {name}", "", *lines, *(["", "Safer picks:", *safe] if safe else []), "", "Practice picks. We post every miss."]))
         if not picks:
-            new.update(title=f"No main bets for {name}", short="Nothing was good enough to bet on.")
+            new.update(title=f"No picks for {name}", short="Nothing was good enough to pick.")
     elif picks and day.date() == now.date() and clock >= 17 * 60 + 30:
         groups, rows = {0: [], 1: [], 2: []}, group(today)
         for r in picks:
@@ -1064,6 +1149,105 @@ def track(log, book):
     return saved
 
 
+# (name, hours from midnight UTC of the day itself, which forecast run was out by then: day before or same day, hour)
+MOMENTS = (("11 AM the day before", -8, -1, "12"), ("3 PM the day before", -4, -1, "12"), ("9 PM the day before", 2, -1, "18"),
+           ("8 AM that day", 13, 0, "06"), ("11 AM that day", 16, 0, "12"))
+
+
+def release_test():
+    """Replay past nights at five release times: were we closer than the bettors, and would our bets have made money?
+
+    Uses the forecast that was already out at each time and Kalshi's real prices. It doesn't peek at the day's
+    temperatures, so the same-day rows are a little harder on us than real life.
+    """
+    cols = ["date", "city", "ticker"] + [f"{k}{i}" for i in range(len(MOMENTS)) for k in ("bid", "ask", "txn", "xnd")]
+    rows, began = [], time.time()
+    try:
+        if RELEASE.exists():
+            with RELEASE.open(newline="", encoding="utf-8") as fh:
+                rows = list(csv.DictReader(fh))
+        past = [r for r in load_past() if r["ticker"] != "-"]
+        info, have = {r["ticker"]: r for r in past}, {(r["date"], r["city"]) for r in rows}
+        need = {}
+        for r in past:
+            if (r["date"], r["city"]) not in have:
+                need.setdefault(r["city"], {}).setdefault(r["date"], []).append(r)
+
+        def runs(city):
+            try:
+                days, out = sorted(need[city]), {}
+                for x in csv.DictReader(get(f"{IEM_PAST}?station={CITIES[city][1]}&model=NBS&sts={datetime.fromisoformat(days[0]).date() - timedelta(days=1)}T00:00Z"
+                                            f"&ets={datetime.fromisoformat(days[-1]).date() + timedelta(days=1)}T00:00Z&format=csv", text=True).splitlines()):
+                    if x.get("txn") not in (None, "", "M") and x.get("xnd") not in (None, "", "M"):
+                        out[x["runtime"][:13], x["ftime"][:13]] = (x["txn"], x["xnd"])
+                return city, out
+            except (OSError, ValueError, KeyError, TypeError):
+                return city, None
+
+        def quotes(day):
+            out, zero = {}, int(datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp())
+            tickers = [r["ticker"] for c in need for r in need[c].get(day, [])]
+            if time.time() - began > 240:
+                return day, None
+            try:
+                for i in range(0, len(tickers), 60):
+                    for m in get(f"{KALSHI}/markets/candlesticks?market_tickers={','.join(tickers[i:i + 60])}&start_ts={zero - 10 * 3600}&end_ts={zero + 17 * 3600}&period_interval=60").get("markets", []):
+                        out[m["market_ticker"]] = sorted((int(c["end_period_ts"]) - zero, c["yes_bid"]["close_dollars"], c["yes_ask"]["close_dollars"]) for c in m.get("candlesticks", [])
+                                                         if (c.get("yes_bid") or {}).get("close_dollars") and (c.get("yes_ask") or {}).get("close_dollars"))
+                return day, out
+            except (OSError, ValueError, KeyError, TypeError):
+                return day, None
+        if need:
+            with ThreadPoolExecutor(3) as pool:
+                blends = dict(pool.map(runs, need))
+                prices = dict(pool.map(quotes, sorted({d for x in need.values() for d in x}, reverse=True)))
+            for city, days in need.items():
+                for day, found in days.items():
+                    if blends.get(city) is None or prices.get(day) is None:
+                        continue                   # try again next time
+                    d = datetime.fromisoformat(day).date()
+                    for r in found:
+                        x = dict(date=day, city=city, ticker=r["ticker"])
+                        for i, (_, at, back, run) in enumerate(MOMENTS):
+                            q = [c for c in prices[day].get(r["ticker"], []) if c[0] <= at * 3600]
+                            said = blends[city].get((f"{d + timedelta(days=back)} {run}", f"{d + timedelta(days=1)} 00"))
+                            if q and said:
+                                x.update({f"bid{i}": q[-1][1], f"ask{i}": q[-1][2], f"txn{i}": said[0], f"xnd{i}": said[1]})
+                        rows.append(x)
+            tmp = RELEASE.with_suffix(".tmp")
+            with tmp.open("w", newline="", encoding="utf-8") as fh:
+                w = csv.DictWriter(fh, cols)
+                w.writeheader()
+                w.writerows(sorted(rows, key=lambda r: (r["date"], r["city"], r["ticker"])))
+            tmp.replace(RELEASE)
+        out, nights = [], {}
+        for x in rows:
+            if x["ticker"] in info:
+                nights.setdefault((x["city"], x["date"]), []).append((x, info[x["ticker"]]))
+        for i, (name, *_) in enumerate(MOMENTS):
+            t = dict(name=name, n=0, us=0, them=0, bets=0, wins=0, profit=0.0, paid=0.0)
+            for (city, day), pairs in nights.items():
+                if not all(x.get(f"bid{i}") and x.get(f"txn{i}") for x, _ in pairs) or sum(r["result"] == "yes" for _, r in pairs) != 1:
+                    continue
+                markets = [dict(ticker=r["ticker"], strike_type=r["kind"], floor_strike=r["lo"], cap_strike=r["hi"], yes_bid_dollars=x[f"bid{i}"], yes_ask_dollars=x[f"ask{i}"],
+                                yes_sub_title=r["ticker"]) for x, r in pairs]
+                found = analyse(markets, float(pairs[0][0][f"txn{i}"]), day, city, base_spread(pairs[0][0][f"xnd{i}"]), 0.5)
+                right = {r["ticker"]: r["result"] for _, r in pairs}
+                t["n"] += 1
+                t["us"] += right[max(found, key=lambda r: r["raw"])["ticker"]] == "yes"
+                t["them"] += right[max(found, key=lambda r: r["market"])["ticker"]] == "yes"
+                pick = next((r for r in found if r["pick"]), None)
+                if pick:
+                    won = pick["pick"].lower() == right[pick["ticker"]]
+                    t["bets"], t["wins"], t["paid"] = t["bets"] + 1, t["wins"] + won, t["paid"] + pick["cost"] + fee(pick["cost"])
+                    t["profit"] += won - pick["cost"] - fee(pick["cost"])
+            out.append(t)
+        return out
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        print(f"  Couldn't test release times: {err}")
+        return []
+
+
 def study(log, saved, brain):
     """What the tracking shows so far: the hidden practice bets, and which hour would have been best to bet."""
     done = [r for r in log if r["date"] >= SCORE_FROM and r["practice"] and r["result"]]
@@ -1146,9 +1330,9 @@ def load_log():
     for r in rows:
         r["city"] = r.get("city") or "New York"      # logs from the one-city version
         r["safe"] = r.get("safe") or ""
-        for k in ("practice",):
+        for k in ("practice", "daily"):
             r[k] = r.get(k) or ""
-        for k in ("forecast", "spread", "model", "market", "cost", "profit", "safe_cost", "raw", "practice_cost"):
+        for k in ("forecast", "spread", "model", "market", "cost", "profit", "safe_cost", "raw", "practice_cost", "daily_cost", "guess"):
             r[k] = float(r[k]) if r.get(k) not in (None, "") else ""
         if r["raw"] == "":                           # nights before the odds were mixed
             r["raw"] = r["model"]
@@ -1223,13 +1407,14 @@ def bets_view(today, book):
 
 
 def report(today, log, skipped, demo=False, hours=None, book=None, prices=None, news=None, saved=None, brain=None):
+    today, log = public(today), public(log)
     if not demo:
         log = [r for r in log if r["date"] >= SCORE_FROM]
     days = {}
     for r in log:
         days.setdefault(r["date"], []).append(r)
     daily = [dict(date=d, **score(days[d])) for d in sorted(days)]
-    cities, sure, tops = [], [], []
+    cities, sure = [], []
     for (city, day), rows in group(today).items():
         live_day = demo or day >= SCORE_FROM          # no calls or links for the test run
         p = next((r for r in rows if r["pick"] and live_day), None)
@@ -1238,14 +1423,14 @@ def report(today, log, skipped, demo=False, hours=None, book=None, prices=None, 
         now, odds_now, market_now = moving(rows, book if live_day else None, hours or {}, prices, w, brain and brain["live"])
         past = history(rows, saved or {}, w, brain and brain["live"])
         over = bool(live_day and now and decided(rows, prices))
-        tops += [x for x in [live_day and not over and top_now(rows, odds_now, prices)] if x]
         sure += [x for x in [live_day and safe_now(rows, odds_now, prices)] if x]
         chance = lambda r, side: (lambda x: x if side == "YES" else 1 - x)(odds_now[rows.index(r)])
         check_p = p and price_check(p, p["pick"], p["cost"], prices, now["pick"] if now else chance(p, p["pick"]))
         check_f = f and price_check(f, f["safe"], f["safe_cost"], prices, now["safe"] if now else chance(f, f["safe"]))
         cities.append(dict(safe=f and dict(check=check_f, side=f["safe"], range=f["range"], cost=f["safe_cost"], model=f["model"], mini=f["safe_cost"] >= SAFE_PRICE[1]),
                            city=city, date=day, f=rows[0]["forecast"],
-                           over=over, bettors=market_degrees(rows, market_now), close=(datetime.fromisoformat(day) + timedelta(hours=23, minutes=59) - timedelta(hours=CITIES[city][2])).strftime("%Y-%m-%dT%H:%M:00Z") if city in CITIES else "",
+                           over=over, bettors=market_degrees(rows, market_now), stn=CITIES[city][1] if city in CITIES else None, temp=temp_now(city, book) if city in CITIES else None,
+                           guess=our_degrees(rows, now, market_now, brain["live"] if brain and now else w), first=rows[0]["guess"] or rows[0]["forecast"], close=(datetime.fromisoformat(day) + timedelta(hours=23, minutes=59) - timedelta(hours=CITIES[city][2])).strftime("%Y-%m-%dT%H:%M:00Z") if city in CITIES else "",
                            event="" if demo or not live_day else rows[0]["ticker"].rsplit("-", 1)[0].lower(),
                            live=now,
                            rows=[dict(range=r["range"], model=r["model"], market=r["market"], now=round(a, 3), bettors=round(b, 3), past=h) for r, a, b, h in zip(rows, odds_now, market_now, past)],
@@ -1256,7 +1441,7 @@ def report(today, log, skipped, demo=False, hours=None, book=None, prices=None, 
     data = dict(today=sorted(cities, key=lambda c: c["city"]), score=score(log), daily=[d for d in daily if d["days"]],
                 board=[b for b in board if b["days"]], skipped=skipped, start=SCORE_FROM, enough=ENOUGH_DAYS, demo=demo,
                 recent=[{k: r[k] for k in ("date", "city", "pick", "range", "profit")} for r in graded[:30]],
-                discord=DISCORD, fee=FEE_RATE, hours=hours or {}, safe=safe_record(log), tiers=by_verdict(log), tops=sorted(tops, key=lambda x: -x["now"])[:10], bets={} if demo else bets_view(today, book), sure=sorted(sure, key=lambda x: -x["now"])[:8], news=(news or [])[:2], prev=previous(log, max((r["date"] for r in today), default=""), book), learned=full_days(book) if book else 0, need=LEARN_DAYS, board2=leaderboard(book, log) if book else [], updated=f"{clock:%B} {clock.day}, {clock:%I:%M %p} EST")
+                discord=DISCORD, fee=FEE_RATE, hours=hours or {}, safe=safe_record(log), tiers=by_verdict(log), days=[] if demo else all_days(log, max((r["date"] for r in today), default=""), book), bets={} if demo else bets_view(today, book), sure=sorted(sure, key=lambda x: -x["now"])[:8], news=(news or [])[:2], prev=previous(log, max((r["date"] for r in today), default=""), book), learned=full_days(book) if book else 0, need=LEARN_DAYS, board2=leaderboard(book, log) if book else [], made=datetime.now(timezone.utc).isoformat(timespec="seconds"), every=EVERY, updated=f"{clock:%B} {clock.day}, {clock:%I:%M %p} EST")
     page = PAGE.replace("__NAME__", html.escape(NAME))
     page = page.replace("__BANNER__", '<p class="demo">Demo: every number on this page is made up.</p>' if demo else "")
     return page.replace("__GEO__", GEO).replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
@@ -1299,6 +1484,7 @@ def main():
         settle(log)
         save_log(log)
         brain = learn(log)
+        brain["release"] = release_test()
         seen = {(r["city"], r["date"]) for r in log}
         # the first scan of each day counts; no do-overs
         day = target_day()
@@ -1322,12 +1508,14 @@ def main():
         book = hourly_bets(today, remember(today, hours), hours)
         BETS.update(learn_bets(book))
         prices, saved = price_now(today), track(log, book)
+        release(today, prices, brain)
+        save_log(log)
         brain["live"] = learn_hours(log, saved, brain["trust"])
         my_report(log, today, saved, brain, study(log, saved, brain))
         out.write_text(report(today, log, skipped, hours=hours, book=book, prices=prices, saved=saved, brain=brain,
-                              news=announce(today, book, prices, brain)), encoding="utf-8")
+                              news=announce(public(today), book, prices, brain)), encoding="utf-8")
         if "--site" in sys.argv:          # GitHub's save step commits whatever is staged
-            subprocess.run(["git", "add", *(x.name for x in (HOURS, NEWS, TRACK, PAST, HERE / "my_report.md") if x.exists())], cwd=HERE, check=False)
+            subprocess.run(["git", "add", *(x.name for x in (LOG, HOURS, NEWS, TRACK, PAST, RELEASE, HERE / "my_report.md") if x.exists())], cwd=HERE, check=False)
         if "--site" in sys.argv:
             if day:
                 lines = [f"{c} | {rows[0]['forecast']} | {rows[0]['spread']} | " + (next((r["pick"] + " " + r["range"] for r in rows if r["pick"]), "no call"))
@@ -1348,7 +1536,7 @@ GEO = r'''{"st":{"TX":"M372,351L396,352L426,354L424,398L429,403L438,404L452,411L
 PAGE = r'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>__NAME__</title><meta name="description" content="A weather model takes on the betting market in 20 US cities. Every call graded in public.">
 <meta name="theme-color" content="#07080a"><meta name="apple-mobile-web-app-title" content="__NAME__">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160'%3E%3Cdefs%3E%3ClinearGradient id='hcg' gradientUnits='userSpaceOnUse' x1='0' y1='10' x2='124' y2='90'%3E%3Cstop stop-color='%23ffe27a'/%3E%3Cstop offset='.45' stop-color='%23ffb21f'/%3E%3Cstop offset='1' stop-color='%23ff4a12'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='160' height='160' rx='36' fill='%230b0706'/%3E%3Cg transform='translate(15 30)'%3E%3Cdefs%3E%3Cmask id='j60341242382248258' maskUnits='userSpaceOnUse' x='0' y='0' width='170' height='100'%3E%3Crect width='170' height='100' fill='%23fff'/%3E%3Cpath d='M99 27Q101.89 46.09 116 50Q101.89 53.91 99 73Q96.11 53.91 82 50Q96.11 46.09 99 27z' fill='%23000'/%3E%3Cpath d='M105 50L170 -32.11V132.11z' fill='%23000'/%3E%3C/mask%3E%3C/defs%3E%3Cg mask='url(%23j60341242382248258)' fill='url(%23hcg)'%3E%3Cpath d='M6 10H29V38H47V10H70V90H47V61H29V90H6z'/%3E%3Cpath d='M128.00 50.00L127.98 51.48L127.92 52.96L127.81 54.44L127.67 55.91L127.48 57.38L127.26 58.84L126.99 60.28L126.68 61.71L126.34 63.13L125.95 64.54L125.52 65.92L125.06 67.29L124.56 68.63L124.02 69.95L123.44 71.25L122.83 72.52L122.19 73.77L121.51 74.98L120.79 76.17L120.05 77.32L119.27 78.44L118.46 79.52L117.62 80.57L116.75 81.58L115.85 82.56L114.93 83.49L113.98 84.38L113.01 85.23L112.02 86.04L111.00 86.81L109.96 87.53L108.90 88.20L107.83 88.83L106.74 89.41L105.63 89.94L104.51 90.42L103.37 90.85L102.23 91.24L101.07 91.57L99.90 91.85L98.73 92.09L97.55 92.27L96.37 92.40L95.19 92.47L94.00 92.50L92.81 92.47L91.63 92.40L90.45 92.27L89.27 92.09L88.10 91.85L86.93 91.57L85.77 91.24L84.63 90.85L83.49 90.42L82.37 89.94L81.26 89.41L80.17 88.83L79.10 88.20L78.04 87.53L77.00 86.81L75.98 86.04L74.99 85.23L74.02 84.38L73.07 83.49L72.15 82.56L71.25 81.58L70.38 80.57L69.54 79.52L68.73 78.44L67.95 77.32L67.21 76.17L66.49 74.98L65.81 73.77L65.17 72.52L64.56 71.25L63.98 69.95L63.44 68.63L62.94 67.29L62.48 65.92L62.05 64.54L61.66 63.13L61.32 61.71L61.01 60.28L60.74 58.84L60.52 57.38L60.33 55.91L60.19 54.44L60.08 52.96L60.02 51.48L60.00 50.00L60.02 48.52L60.08 47.04L60.19 45.56L60.33 44.09L60.52 42.62L60.74 41.16L61.01 39.72L61.32 38.29L61.66 36.87L62.05 35.46L62.48 34.08L62.94 32.71L63.44 31.37L63.98 30.05L64.56 28.75L65.17 27.48L65.81 26.23L66.49 25.02L67.21 23.83L67.95 22.68L68.73 21.56L69.54 20.48L70.38 19.43L71.25 18.42L72.15 17.44L73.07 16.51L74.02 15.62L74.99 14.77L75.98 13.96L77.00 13.19L78.04 12.47L79.10 11.80L80.17 11.17L81.26 10.59L82.37 10.06L83.49 9.58L84.63 9.15L85.77 8.76L86.93 8.43L88.10 8.15L89.27 7.91L90.45 7.73L91.63 7.60L92.81 7.53L94.00 7.50L95.19 7.53L96.37 7.60L97.55 7.73L98.73 7.91L99.90 8.15L101.07 8.43L102.23 8.76L103.37 9.15L104.51 9.58L105.63 10.06L106.74 10.59L107.83 11.17L108.90 11.80L109.96 12.47L111.00 13.19L112.02 13.96L113.01 14.77L113.98 15.62L114.93 16.51L115.85 17.44L116.75 18.42L117.62 19.43L118.46 20.48L119.27 21.56L120.05 22.68L120.79 23.83L121.51 25.02L122.19 26.23L122.83 27.48L123.44 28.75L124.02 30.05L124.56 31.37L125.06 32.71L125.52 34.08L125.95 35.46L126.34 36.87L126.68 38.29L126.99 39.72L127.26 41.16L127.48 42.62L127.67 44.09L127.81 45.56L127.92 47.04L127.98 48.52L128.00 50.00z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160'%3E%3Cdefs%3E%3ClinearGradient id='hcg' gradientUnits='userSpaceOnUse' x1='0' y1='10' x2='124' y2='90'%3E%3Cstop stop-color='%23ffe27a'/%3E%3Cstop offset='.45' stop-color='%23ffb21f'/%3E%3Cstop offset='1' stop-color='%23ff4a12'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='160' height='160' rx='36' fill='%230b0706'/%3E%3Cg transform='translate(11 30)'%3E%3Cdefs%3E%3Cmask id='j60341242382248258' maskUnits='userSpaceOnUse' x='0' y='0' width='170' height='100'%3E%3Crect width='170' height='100' fill='%23fff'/%3E%3Cpath transform='translate(96 0) scale(.77 1) translate(-99 0)' d='M99 27Q101.89 46.09 116 50Q101.89 53.91 99 73Q96.11 53.91 82 50Q96.11 46.09 99 27z' fill='%23000'/%3E%3Cpath d='M105 50L170 -32.11V132.11z' fill='%23000'/%3E%3C/mask%3E%3C/defs%3E%3Cg fill='url(%23hcg)'%3E%3Cpath d='M6 10H29V38H47V10H70V90H47V61H29V90H6z'/%3E%3Cg transform='translate(60 0) scale(1.3 1) translate(-60 0)'%3E%3Cg mask='url(%23j60341242382248258)' fill='url(%23hcg)'%3E%3Cpath d='M128.00 50.00L127.98 51.48L127.92 52.96L127.81 54.44L127.67 55.91L127.48 57.38L127.26 58.84L126.99 60.28L126.68 61.71L126.34 63.13L125.95 64.54L125.52 65.92L125.06 67.29L124.56 68.63L124.02 69.95L123.44 71.25L122.83 72.52L122.19 73.77L121.51 74.98L120.79 76.17L120.05 77.32L119.27 78.44L118.46 79.52L117.62 80.57L116.75 81.58L115.85 82.56L114.93 83.49L113.98 84.38L113.01 85.23L112.02 86.04L111.00 86.81L109.96 87.53L108.90 88.20L107.83 88.83L106.74 89.41L105.63 89.94L104.51 90.42L103.37 90.85L102.23 91.24L101.07 91.57L99.90 91.85L98.73 92.09L97.55 92.27L96.37 92.40L95.19 92.47L94.00 92.50L92.81 92.47L91.63 92.40L90.45 92.27L89.27 92.09L88.10 91.85L86.93 91.57L85.77 91.24L84.63 90.85L83.49 90.42L82.37 89.94L81.26 89.41L80.17 88.83L79.10 88.20L78.04 87.53L77.00 86.81L75.98 86.04L74.99 85.23L74.02 84.38L73.07 83.49L72.15 82.56L71.25 81.58L70.38 80.57L69.54 79.52L68.73 78.44L67.95 77.32L67.21 76.17L66.49 74.98L65.81 73.77L65.17 72.52L64.56 71.25L63.98 69.95L63.44 68.63L62.94 67.29L62.48 65.92L62.05 64.54L61.66 63.13L61.32 61.71L61.01 60.28L60.74 58.84L60.52 57.38L60.33 55.91L60.19 54.44L60.08 52.96L60.02 51.48L60.00 50.00L60.02 48.52L60.08 47.04L60.19 45.56L60.33 44.09L60.52 42.62L60.74 41.16L61.01 39.72L61.32 38.29L61.66 36.87L62.05 35.46L62.48 34.08L62.94 32.71L63.44 31.37L63.98 30.05L64.56 28.75L65.17 27.48L65.81 26.23L66.49 25.02L67.21 23.83L67.95 22.68L68.73 21.56L69.54 20.48L70.38 19.43L71.25 18.42L72.15 17.44L73.07 16.51L74.02 15.62L74.99 14.77L75.98 13.96L77.00 13.19L78.04 12.47L79.10 11.80L80.17 11.17L81.26 10.59L82.37 10.06L83.49 9.58L84.63 9.15L85.77 8.76L86.93 8.43L88.10 8.15L89.27 7.91L90.45 7.73L91.63 7.60L92.81 7.53L94.00 7.50L95.19 7.53L96.37 7.60L97.55 7.73L98.73 7.91L99.90 8.15L101.07 8.43L102.23 8.76L103.37 9.15L104.51 9.58L105.63 10.06L106.74 10.59L107.83 11.17L108.90 11.80L109.96 12.47L111.00 13.19L112.02 13.96L113.01 14.77L113.98 15.62L114.93 16.51L115.85 17.44L116.75 18.42L117.62 19.43L118.46 20.48L119.27 21.56L120.05 22.68L120.79 23.83L121.51 25.02L122.19 26.23L122.83 27.48L123.44 28.75L124.02 30.05L124.56 31.37L125.06 32.71L125.52 34.08L125.95 35.46L126.34 36.87L126.68 38.29L126.99 39.72L127.26 41.16L127.48 42.62L127.67 44.09L127.81 45.56L127.92 47.04L127.98 48.52L128.00 50.00z'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,300..800&display=swap" rel="stylesheet">
 <style>
@@ -1469,30 +1657,48 @@ nav{padding-top:calc(14px + env(safe-area-inset-top))}nav>b{text-transform:upper
 a.tx{color:inherit;text-decoration:none}#sfl .tx{grid-template-columns:46px minmax(0,1fr) auto;gap:12px;padding:10px 14px 10px 10px}#sfl .tx u{width:46px;height:46px;font-size:16px}#sfl .tx div>span{display:flex;align-items:center;gap:7px;margin-top:2px;white-space:nowrap}#sfl .yn{flex:none}.lvl small{display:block}
 .mm,.dd>summary{box-sizing:border-box;height:44px;min-height:44px}.tabbar svg{display:block;margin:0 auto}.tabbar button{justify-content:center;align-content:center;text-align:center;line-height:1.2}
 @media(min-width:901px){.pc3{width:392px}}@media(max-width:700px){.dd>div{left:0!important;right:0!important}.dd .ddb{padding:14px 12px}}
-@media(max-width:700px){nav{padding-top:calc(10px + env(safe-area-inset-top))}nav>b{font-size:15.5px;font-stretch:108%;gap:7px}nav>b svg{width:35px;height:25px}.mm{width:58px}.hd{margin:6px 0 14px}.hd h1{font-size:min(7.2vw,29px);white-space:normal}.pc3{padding:16px;gap:14px}.ftr .fine{font-size:12px}}
+@media(max-width:700px){nav{padding-top:calc(10px + env(safe-area-inset-top))}nav>b{font-size:15.5px;font-stretch:108%;gap:7px}nav>b svg{width:38px;height:25px}.mm{width:58px}.hd{margin:6px 0 14px}.hd h1{font-size:min(7.2vw,29px);white-space:normal}.pc3{padding:16px;gap:14px}.ftr .fine{font-size:12px}}
 
 #mk0{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:10px;font-size:14.5px;font-weight:600;color:#c3c9d1}#mk0 i{width:9px;height:9px;border-radius:50%;background:#4fe08d;box-shadow:0 0 10px #4fe08d}
 .off #mk0 i{background:#98a0aa;box-shadow:none}.w,.sky,.tabbar{transition:filter 1s}.off .w,.off .sky,.off .tabbar{filter:grayscale(1)}
 .pc3 .pn{flex:none}.pc3 .pn strong{font-size:23px}.an b{font-size:42px!important;line-height:1.15!important}.an>div{display:flex;flex-direction:column;justify-content:center;padding:14px 6px}.an small{font-size:14px}
 .pc3.hot{border:2px solid #ffc233;background:linear-gradient(160deg,#3b2c08,#14120c 58%)}.pc3.hot .an>div{background:#ffc2331f}
 .bet1{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding:0 18px;border-radius:99px;background:var(--c);color:#0b0c0e;font-size:17px;font-weight:750;text-decoration:none}.bet1 small{font-size:14px;font-weight:600}.bet1:hover{filter:brightness(1.08)}
-.none{width:100%;padding:34px 20px;border-radius:24px;border:1px solid #ffffff1c;background:#101215;text-align:center}.none strong{display:block;font-size:20px}.none span{display:block;margin-top:6px;color:#c3c9d1}
+.do{font-size:25px!important;line-height:1.2!important}.do i{font-style:normal;padding:1px 11px 2px;border-radius:10px;background:var(--c);color:#0b0c0e}.pc3 .pn span{font-size:17px;font-weight:600;color:#eceff3;margin:0 0 7px}.ti{text-align:center;margin-top:10px;font-size:14.5px;color:#c3c9d1}.ti b{color:#fff}.none{width:100%;padding:34px 20px;border-radius:24px;border:1px solid #ffffff1c;background:#101215;text-align:center}.none strong{display:block;font-size:20px}.none span{display:block;margin-top:6px;color:#c3c9d1}
 .bs{font-size:15.5px;color:#c3c9d1;margin:-2px 0 12px}.bs b{color:#fff}#p-pop .tx{margin-top:0}#popl{display:grid;gap:8px}
 @media(max-width:360px){.an b{font-size:34px!important}}
+.rec #rv:not(.good):not(.bad){font-size:clamp(27px,5vw,40px);line-height:1.15}
+
+.ftr #st{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 22px;text-align:center}.ftr #st b{color:#eceff3;font-weight:650}
+.pc3 .pn{width:100%;min-width:0;text-align:left;white-space:normal}.pc3 .pn>span{margin-bottom:17px!important;padding-right:70px}.pc3 .pn .do{display:block;font-size:23px!important;white-space:normal}.nowt{position:absolute;top:14px;right:14px}.hot .nowt{top:12px}.do{text-wrap:balance}#mk0{flex-wrap:wrap;justify-content:center;gap:3px 8px}.cd{font-weight:400;color:#c3c9d1}.cd::before{content:"·";margin-right:8px}.cd b{font-variant-numeric:tabular-nums;font-weight:700;color:#fff}
+.rec #rc .dim{display:block;font-size:15px;margin-top:3px}#days.d-week,#days.d-month,#days.d-all{max-width:560px;margin-inline:auto}.dd2 summary strong{white-space:nowrap}
+.pop3 .h{position:relative;justify-content:center;margin-bottom:8px}.pop3 #p3h{font-size:26px;font-weight:750;text-align:center}.pop3 .all{position:absolute;right:0;top:50%;transform:translateY(-50%);margin:0}
+.nowt{flex:none;padding:6px 12px;border-radius:14px;background:#ffffff12;font-size:13px;line-height:1.15;text-align:center;color:#c3c9d1}.nowt b{display:block;font-size:19px;color:#fff}
+.scl{font-size:13.5px;color:#c3c9d1}.scl p{display:flex;justify-content:space-between;align-items:baseline}.scl p b{font-size:18px;color:#fff}.scl .rbar{margin:8px 0 6px}.nb .scl{margin-bottom:18px}.tx .rbar{grid-column:1/-1;margin:9px 4px 3px}.off .rbar{filter:grayscale(1)}
+.off #p-bets .bd,.off #p-city .bd,.off #sfl{filter:grayscale(1)}.bet1.no{background:none;border:1.5px solid #ffffff3d;color:#eceff3}
+.tab3{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:99px;background:#ffffff0f;margin-bottom:18px}.tab3 button{min-height:44px;border-radius:99px;font-weight:650;color:#c3c9d1}.tab3 [aria-pressed=true]{background:#eceff3;color:#0b0c0e}
+.rec{display:block!important;text-align:center}.rec #rv{font-size:72px;line-height:1.05}.rec #rv:not(.good):not(.bad){font-size:clamp(34px,9vw,72px)}.rec #rc{font-size:17px;font-weight:600;margin-bottom:20px}.rec #rc .dim{font-weight:400}
+#days{display:grid!important;gap:8px;margin:0}#days.d-week{grid-template-columns:repeat(7,1fr)}#days.d-month{grid-template-columns:repeat(7,1fr);gap:6px}#days.d-all{grid-template-columns:repeat(15,1fr);gap:5px}#days button{padding:0;cursor:pointer}#days button:disabled{cursor:default}
+#days i{display:grid;place-items:center;width:100%;height:auto;aspect-ratio:1;border-radius:12px;background:#ffffff0d;font-style:normal;font-size:14px;font-weight:650;color:#98a0aa}.d-all i{border-radius:6px!important}.d-week b,.d-week small{display:block;line-height:1.35}.d-week b{margin-top:7px}.d-week small{min-height:19px;color:#c3c9d1}
+.k-g>i,.k-g>summary>i{background:#4fe08d!important;color:#07080a!important}.k-r>i,.k-r>summary>i{background:#ff5a48!important;color:#07080a!important}.k-w>i,.k-w>summary>i{background:#f3f6f7!important;color:#07080a!important}.k-wait>i,.k-wait>summary>i{background:none!important;border:2px dashed #ffb21f;color:#ffb21f!important}
+.dkey{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 18px;margin-top:16px;font-size:14px;color:#c3c9d1}.dkey span::before{content:"";display:inline-block;width:11px;height:11px;margin-right:7px;border-radius:4px;background:var(--c)}
+#dlist{display:grid;gap:8px}.dd2{padding:0!important;border-radius:18px!important}.dd2>summary{display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 16px;list-style:none;cursor:pointer}.dd2>summary::-webkit-details-marker{display:none}.dd2>summary>i{flex:none;width:16px;height:16px;border-radius:5px;background:#ffffff1f}.dd2 summary strong{flex:1;font-size:17px;font-weight:650}.dd2 summary small{margin-left:8px;font-weight:400;color:#98a0aa}.dd2 summary span{font-weight:650}.dd2>summary::after{content:""!important;flex:none;width:8px;height:8px;border:solid #c3c9d1;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s}.dd2[open]>summary::after{transform:translateY(2px) rotate(225deg)}.dd2[data-e]{opacity:.6;pointer-events:none}.dd2[data-e]>summary::after{visibility:hidden}
+.r5{display:grid;grid-template-columns:1fr auto;gap:0 12px;padding:10px 16px;border-top:1px solid var(--line)}.r5 span{grid-row:2;font-size:14.5px;color:#c3c9d1}.r5 b{grid-row:1/3;grid-column:2;align-self:center;color:var(--c);font-weight:700}
+@media(max-width:700px){.pop3 #p3h{font-size:23px}.pc3{gap:12px}.pc3 .pn .do{font-size:21px!important}}
 </style></head><body>
 __BANNER__
 <div class="sky" aria-hidden="true"></div>
-<div class="w"><nav><b><svg width="45" height="32" viewBox="5 6 121 88" aria-hidden="true"><defs><linearGradient id="hcg" gradientUnits="userSpaceOnUse" x1="0" y1="10" x2="124" y2="90"><stop class="g1"/><stop offset=".45" class="g2"/><stop offset="1" class="g3"/></linearGradient></defs><defs><mask id="j60341242382248258" maskUnits="userSpaceOnUse" x="0" y="0" width="170" height="100"><rect width="170" height="100" fill="#fff"/><path d="M99 27Q101.89 46.09 116 50Q101.89 53.91 99 73Q96.11 53.91 82 50Q96.11 46.09 99 27z" fill="#000"/><path d="M105 50L170 -32.11V132.11z" fill="#000"/></mask></defs><g mask="url(#j60341242382248258)" fill="url(#hcg)"><path d="M6 10H29V38H47V10H70V90H47V61H29V90H6z"/><path d="M128.00 50.00L127.98 51.48L127.92 52.96L127.81 54.44L127.67 55.91L127.48 57.38L127.26 58.84L126.99 60.28L126.68 61.71L126.34 63.13L125.95 64.54L125.52 65.92L125.06 67.29L124.56 68.63L124.02 69.95L123.44 71.25L122.83 72.52L122.19 73.77L121.51 74.98L120.79 76.17L120.05 77.32L119.27 78.44L118.46 79.52L117.62 80.57L116.75 81.58L115.85 82.56L114.93 83.49L113.98 84.38L113.01 85.23L112.02 86.04L111.00 86.81L109.96 87.53L108.90 88.20L107.83 88.83L106.74 89.41L105.63 89.94L104.51 90.42L103.37 90.85L102.23 91.24L101.07 91.57L99.90 91.85L98.73 92.09L97.55 92.27L96.37 92.40L95.19 92.47L94.00 92.50L92.81 92.47L91.63 92.40L90.45 92.27L89.27 92.09L88.10 91.85L86.93 91.57L85.77 91.24L84.63 90.85L83.49 90.42L82.37 89.94L81.26 89.41L80.17 88.83L79.10 88.20L78.04 87.53L77.00 86.81L75.98 86.04L74.99 85.23L74.02 84.38L73.07 83.49L72.15 82.56L71.25 81.58L70.38 80.57L69.54 79.52L68.73 78.44L67.95 77.32L67.21 76.17L66.49 74.98L65.81 73.77L65.17 72.52L64.56 71.25L63.98 69.95L63.44 68.63L62.94 67.29L62.48 65.92L62.05 64.54L61.66 63.13L61.32 61.71L61.01 60.28L60.74 58.84L60.52 57.38L60.33 55.91L60.19 54.44L60.08 52.96L60.02 51.48L60.00 50.00L60.02 48.52L60.08 47.04L60.19 45.56L60.33 44.09L60.52 42.62L60.74 41.16L61.01 39.72L61.32 38.29L61.66 36.87L62.05 35.46L62.48 34.08L62.94 32.71L63.44 31.37L63.98 30.05L64.56 28.75L65.17 27.48L65.81 26.23L66.49 25.02L67.21 23.83L67.95 22.68L68.73 21.56L69.54 20.48L70.38 19.43L71.25 18.42L72.15 17.44L73.07 16.51L74.02 15.62L74.99 14.77L75.98 13.96L77.00 13.19L78.04 12.47L79.10 11.80L80.17 11.17L81.26 10.59L82.37 10.06L83.49 9.58L84.63 9.15L85.77 8.76L86.93 8.43L88.10 8.15L89.27 7.91L90.45 7.73L91.63 7.60L92.81 7.53L94.00 7.50L95.19 7.53L96.37 7.60L97.55 7.73L98.73 7.91L99.90 8.15L101.07 8.43L102.23 8.76L103.37 9.15L104.51 9.58L105.63 10.06L106.74 10.59L107.83 11.17L108.90 11.80L109.96 12.47L111.00 13.19L112.02 13.96L113.01 14.77L113.98 15.62L114.93 16.51L115.85 17.44L116.75 18.42L117.62 19.43L118.46 20.48L119.27 21.56L120.05 22.68L120.79 23.83L121.51 25.02L122.19 26.23L122.83 27.48L123.44 28.75L124.02 30.05L124.56 31.37L125.06 32.71L125.52 34.08L125.95 35.46L126.34 36.87L126.68 38.29L126.99 39.72L127.26 41.16L127.48 42.62L127.67 44.09L127.81 45.56L127.92 47.04L127.98 48.52L128.00 50.00z"/></g></svg>__NAME__</b><span class="facts"><b id="fd"></b></span><details class="dd" id="safe"><summary>Safer picks<b id="sfn"></b></summary><div class="ddb"><p class="dim" id="sfr"></p><div id="sfl"></div></div></details><button class="mm" data-pg="map" aria-label="Open the map"><svg viewBox="0 0 975 610" id="mini" aria-hidden="true"></svg></button><span id="cta"></span></nav>
+<div class="w"><nav><b><svg width="49" height="32" viewBox="5 6 134 88" aria-hidden="true"><defs><linearGradient id="hcg" gradientUnits="userSpaceOnUse" x1="0" y1="10" x2="124" y2="90"><stop class="g1"/><stop offset=".45" class="g2"/><stop offset="1" class="g3"/></linearGradient></defs><defs><mask id="hcm" maskUnits="userSpaceOnUse" x="0" y="0" width="170" height="100"><rect width="170" height="100" fill="#fff"/><path transform="translate(96 0) scale(.77 1) translate(-99 0)" d="M99 27Q101.89 46.09 116 50Q101.89 53.91 99 73Q96.11 53.91 82 50Q96.11 46.09 99 27z" fill="#000"/><path d="M105 50L170 -32.11V132.11z" fill="#000"/></mask></defs><g fill="url(#hcg)"><path d="M6 10H29V38H47V10H70V90H47V61H29V90H6z"/><g transform="translate(60 0) scale(1.3 1) translate(-60 0)"><g mask="url(#hcm)" fill="url(#hcg)"><path d="M128.00 50.00L127.98 51.48L127.92 52.96L127.81 54.44L127.67 55.91L127.48 57.38L127.26 58.84L126.99 60.28L126.68 61.71L126.34 63.13L125.95 64.54L125.52 65.92L125.06 67.29L124.56 68.63L124.02 69.95L123.44 71.25L122.83 72.52L122.19 73.77L121.51 74.98L120.79 76.17L120.05 77.32L119.27 78.44L118.46 79.52L117.62 80.57L116.75 81.58L115.85 82.56L114.93 83.49L113.98 84.38L113.01 85.23L112.02 86.04L111.00 86.81L109.96 87.53L108.90 88.20L107.83 88.83L106.74 89.41L105.63 89.94L104.51 90.42L103.37 90.85L102.23 91.24L101.07 91.57L99.90 91.85L98.73 92.09L97.55 92.27L96.37 92.40L95.19 92.47L94.00 92.50L92.81 92.47L91.63 92.40L90.45 92.27L89.27 92.09L88.10 91.85L86.93 91.57L85.77 91.24L84.63 90.85L83.49 90.42L82.37 89.94L81.26 89.41L80.17 88.83L79.10 88.20L78.04 87.53L77.00 86.81L75.98 86.04L74.99 85.23L74.02 84.38L73.07 83.49L72.15 82.56L71.25 81.58L70.38 80.57L69.54 79.52L68.73 78.44L67.95 77.32L67.21 76.17L66.49 74.98L65.81 73.77L65.17 72.52L64.56 71.25L63.98 69.95L63.44 68.63L62.94 67.29L62.48 65.92L62.05 64.54L61.66 63.13L61.32 61.71L61.01 60.28L60.74 58.84L60.52 57.38L60.33 55.91L60.19 54.44L60.08 52.96L60.02 51.48L60.00 50.00L60.02 48.52L60.08 47.04L60.19 45.56L60.33 44.09L60.52 42.62L60.74 41.16L61.01 39.72L61.32 38.29L61.66 36.87L62.05 35.46L62.48 34.08L62.94 32.71L63.44 31.37L63.98 30.05L64.56 28.75L65.17 27.48L65.81 26.23L66.49 25.02L67.21 23.83L67.95 22.68L68.73 21.56L69.54 20.48L70.38 19.43L71.25 18.42L72.15 17.44L73.07 16.51L74.02 15.62L74.99 14.77L75.98 13.96L77.00 13.19L78.04 12.47L79.10 11.80L80.17 11.17L81.26 10.59L82.37 10.06L83.49 9.58L84.63 9.15L85.77 8.76L86.93 8.43L88.10 8.15L89.27 7.91L90.45 7.73L91.63 7.60L92.81 7.53L94.00 7.50L95.19 7.53L96.37 7.60L97.55 7.73L98.73 7.91L99.90 8.15L101.07 8.43L102.23 8.76L103.37 9.15L104.51 9.58L105.63 10.06L106.74 10.59L107.83 11.17L108.90 11.80L109.96 12.47L111.00 13.19L112.02 13.96L113.01 14.77L113.98 15.62L114.93 16.51L115.85 17.44L116.75 18.42L117.62 19.43L118.46 20.48L119.27 21.56L120.05 22.68L120.79 23.83L121.51 25.02L122.19 26.23L122.83 27.48L123.44 28.75L124.02 30.05L124.56 31.37L125.06 32.71L125.52 34.08L125.95 35.46L126.34 36.87L126.68 38.29L126.99 39.72L127.26 41.16L127.48 42.62L127.67 44.09L127.81 45.56L127.92 47.04L127.98 48.52L128.00 50.00z"/></g></g></g></svg>__NAME__</b><span class="facts"><b id="fd"></b></span><details class="dd" id="safe"><summary>Safer picks<b id="sfn"></b></summary><div class="ddb"><p class="dim" id="sfr"></p><div id="sfl"></div></div></details><button class="mm" data-pg="map" aria-label="Open the map"><svg viewBox="0 0 975 610" id="mini" aria-hidden="true"></svg></button><span id="cta"></span></nav>
 <main id="home"><div class="hd"><h1 id="h1"></h1><p id="mk0" hidden></p></div>
-<section class="pop3" aria-labelledby="p3h"><div class="h"><h2 id="p3h">Top picks</h2><button class="all" id="p3a" data-pg="pop">See all</button></div><div id="p3" tabindex="0" aria-label="Swipe sideways for more"></div><div id="dots"></div></section>
+<section class="pop3" aria-labelledby="p3h"><div class="h"><h2 id="p3h">Picks of the day</h2><button class="all" id="p3a" data-pg="pop">See all</button></div><div id="p3" tabindex="0" aria-label="Swipe sideways for more"></div><div id="dots"></div></section>
 <div class="bx"><button class="b bets" data-pg="bets"><strong><span id="b1"></span><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l7 7-7 7"/></svg></strong><span id="b1s"></span></button><button class="b bt" data-pg="city"><strong>All 20 cities</strong><span>Swipe through each one</span></button><button class="b bt" data-pg="record"><strong>Our record</strong><span id="allt"></span></button></div>
 <button class="how" data-pg="more">New here? See how it works</button>
 <div class="ftr"><p id="st"></p><p id="sub" hidden></p><p class="fine">Practice picks, not financial advice. Trading on Kalshi can lose you money and is for adults 18 and over.</p></div></main></div>
-<div class="pg" id="p-bets" hidden><section class="sh w2" tabindex="-1" role="dialog" aria-modal="true" aria-label="Today's bets"><header><button class="bk" aria-label="Go back"><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5l-7 7 7 7"/></svg>Back</button><b>Today's bets</b></header><div class="bd"><h2 id="ph"></h2><p class="dim" style="margin:3px 0 6px;font-size:14.5px">Safest ones first. Amounts are for a $10 bet. These are practice picks, not real money.</p><div id="sb"></div><div class="txs" id="tb"></div><p class="dim" id="sk" style="margin-top:14px;font-size:14.5px"></p><small class="dim" id="skip"></small></div></section></div>
-<div class="pg" id="p-pop" hidden><section class="sh " tabindex="-1" role="dialog" aria-modal="true" aria-label="Top picks"><header><button class="bk" aria-label="Go back"><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5l-7 7 7 7"/></svg>Back</button><b>Top picks</b></header><div class="bd"><div class="c s12" id="pop"><div id="popl"></div></div></div></section></div>
+<div class="pg" id="p-bets" hidden><section class="sh w2" tabindex="-1" role="dialog" aria-modal="true" aria-label="Today's picks"><header><button class="bk" aria-label="Go back"><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5l-7 7 7 7"/></svg>Back</button><b>Today's picks</b></header><div class="bd"><h2 id="ph"></h2><p class="dim" style="margin:3px 0 6px;font-size:14.5px">Safest ones first. Amounts are for a $10 bet. These are practice picks, not real money.</p><div id="sb"></div><div class="txs" id="tb"></div><p class="dim" id="sk" style="margin-top:14px;font-size:14.5px"></p><small class="dim" id="skip"></small></div></section></div>
+<div class="pg" id="p-pop" hidden><section class="sh " tabindex="-1" role="dialog" aria-modal="true" aria-label="Picks of the day"><header><button class="bk" aria-label="Go back"><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5l-7 7 7 7"/></svg>Back</button><b>Picks of the day</b></header><div class="bd"><div class="c s12" id="pop"><div id="popl"></div></div></div></section></div>
 <div class="pg" id="p-map" hidden><section class="sh w2" tabindex="-1" role="dialog" aria-modal="true" aria-label="Map"><header><button class="bk" aria-label="Go back"><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5l-7 7 7 7"/></svg>Back</button><b>Map</b></header><div class="bd"><div id="ms2"><div class="c s8 mapc"><div class="map" id="map"><svg viewBox="0 0 975 610" id="usa" role="img" aria-label="Map of the United States. States glow by how risky our call is."></svg></div><div><div class="key" id="key"></div><p class="keyn" id="keyn" style="margin-top:8px"></p></div></div></div></div></section></div>
-<div class="pg" id="p-record" hidden><section class="sh w2" tabindex="-1" role="dialog" aria-modal="true" aria-label="Our record"><header><button class="bk" aria-label="Go back"><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5l-7 7 7 7"/></svg>Back</button><b>Our record</b></header><div class="bd"><div class="c s12 rec" id="alltime"><div><h2>How often we're right, all time</h2><p class="v" id="rv"></p><p id="rc"></p><p class="dim" id="rp"></p></div><div><div id="tiers"></div><div class="days" id="days" aria-hidden="true"></div><small class="dim" id="dl"></small></div></div><div class="c s12" id="prev"><h2 id="pvh"></h2><div id="pvs"></div><div class="txs" id="pvb"></div></div><details class="c s12" id="full"><summary>Full results</summary><div class="in"><div class="tiles"><div><span class="dim">Our top range hit</span><p class="v" id="v0"></p></div><div><span class="dim">Market's top range hit</span><p class="v" id="v1"></p></div><div><span class="dim">Practice profit</span><p class="v" id="v3"></p></div></div><svg id="line" role="img" aria-label="Running practice profit by day"></svg><small class="dim">Running practice profit, one contract per pick, after fees. No real money.</small><div class="two" style="margin-top:28px"><div id="board"></div><div id="recent"></div></div></div></details><details class="c s12" id="lb"><summary>What it's learning</summary><div class="in"><p id="lrn" style="margin-bottom:14px"></p><div id="lbr"></div><small class="dim">Average miss on the day's high, using the station's own readings. Shorter is better.</small><div id="std"></div></div></details></div></section></div>
-<div class="pg" id="p-more" hidden><section class="sh w2" tabindex="-1" role="dialog" aria-modal="true" aria-label="How it works"><header><button class="bk" aria-label="Go back"><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5l-7 7 7 7"/></svg>Back</button><b>How it works</b></header><div class="bd"><div class="hero"><h2>We guess how hot it gets.<br>Then we keep score.</h2><p>Every night we look at 20 cities and pick only the bets that look worth it.</p></div><div class="st5"><div class="st4"><div class="art" aria-hidden="true"><span class="ci">46°</span><span class="ci">48°</span><b class="ar">→</b><span class="ci on">47°</span></div><div><em>Step 1</em><h3>We guess the high</h3><p>Two official forecasts go in for each city. One number comes out.</p></div></div><div class="st4"><div class="art" aria-hidden="true"><div class="ba"><span>Us</span><i style="width:72%"></i><span>Bettors</span><i class="k" style="width:54%"></i></div></div><div><em>Step 2</em><h3>We check the bettors</h3><p>People bet on the weather at Kalshi. Their prices show what they expect, and they are often right, so we mix that in.</p></div></div><div class="st4"><div class="art" aria-hidden="true"><span class="yn4" style="--c:#4fe08d">Yes</span><span class="yn4" style="--c:#ff5a48">No</span><span class="yn4" style="--c:#7b848e">Skip</span></div><div><em>Step 3</em><h3>We pick, or we skip</h3><p>If the price looks wrong, we make a bet. Most cities, most nights, get no bet.</p></div></div><div class="st4"><div class="art" aria-hidden="true"><span class="rs" style="--c:#4fe08d">✓</span><span class="rs" style="--c:#4fe08d">✓</span><span class="rs" style="--c:#ff5a48">✕</span><span class="rs" style="--c:#4fe08d">✓</span></div><div><em>Step 4</em><h3>We show every result</h3><p>We never change a bet after it is picked. Wins and losses both go on our record.</p></div></div></div><div class="c"><h2>What the colors mean</h2><div class="cols"><p style="--c:#4fe08d"><b>Good bet</b>Strong odds, and the price still pays.</p><p style="--c:#ffd04d"><b>Some risk</b>Decent odds, but it could miss.</p><p style="--c:#ff8a35"><b>Risky</b>This could easily miss.</p><p style="--c:#ff4b3a"><b>Too risky</b>Leave it alone.</p></div></div><div class="c" id="up"><h2>Latest update</h2><div id="news"></div></div><div class="dim small"><p>Practice calls only. We don't trade real money on these, and this is not financial advice. The $10 examples are estimates: they use the price when this page was updated and include Kalshi's fee, and prices move. Trading on Kalshi can lose you money and is for adults 18 and over. <span id="ft"></span></p><p>Forecasts: National Weather Service, with its National Blend of Models and aviation model (LAMP) via Iowa State University, and MET Norway, which runs Yr (CC BY 4.0). Prices and results: Kalshi. Not affiliated with either.</p></div></div></section></div>
+<div class="pg" id="p-record" hidden><section class="sh w2" tabindex="-1" role="dialog" aria-modal="true" aria-label="Our record"><header><button class="bk" aria-label="Go back"><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5l-7 7 7 7"/></svg>Back</button><b>Our record</b></header><div class="bd"><div class="c rec" id="alltime"><div class="tab3" id="span" role="group" aria-label="Time span"><button data-k="week">Week</button><button data-k="month">Month</button><button data-k="all">All time</button></div><p class="v" id="rv"></p><p id="rc"></p><div id="days"></div><p class="dkey"><span style="--c:#4fe08d">Good day</span><span style="--c:#f3f6f7">Half right</span><span style="--c:#ff5a48">Bad day</span></p></div><div id="dlist"></div><details class="c s12" id="full"><summary>Full results</summary><div class="in"><div class="tiles"><div><span class="dim">Our top range hit</span><p class="v" id="v0"></p></div><div><span class="dim">Market's top range hit</span><p class="v" id="v1"></p></div><div><span class="dim">Practice profit</span><p class="v" id="v3"></p></div></div><svg id="line" role="img" aria-label="Running practice profit by day"></svg><small class="dim">Running practice profit, one contract per pick, after fees. No real money.</small><div id="tiers" style="margin-top:22px"></div><div class="two" style="margin-top:28px"><div id="board"></div><div id="recent"></div></div></div></details><details class="c s12" id="lb"><summary>What it's learning</summary><div class="in"><p id="lrn" style="margin-bottom:14px"></p><div id="lbr"></div><small class="dim">Average miss on the day's high, using the station's own readings. Shorter is better.</small><div id="std"></div></div></details></div></section></div>
+<div class="pg" id="p-more" hidden><section class="sh w2" tabindex="-1" role="dialog" aria-modal="true" aria-label="How it works"><header><button class="bk" aria-label="Go back"><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5l-7 7 7 7"/></svg>Back</button><b>How it works</b></header><div class="bd"><div class="hero"><h2>We guess how hot it gets.<br>Then we keep score.</h2><p>Every night we look at 20 cities and lock in our picks of the day.</p></div><div class="st5"><div class="st4"><div class="art" aria-hidden="true"><span class="ci">46°</span><span class="ci">48°</span><b class="ar">→</b><span class="ci on">47°</span></div><div><em>Step 1</em><h3>We guess the high</h3><p>Two official forecasts go in for each city. One number comes out.</p></div></div><div class="st4"><div class="art" aria-hidden="true"><div class="ba"><span>Us</span><i style="width:72%"></i><span>Bettors</span><i class="k" style="width:54%"></i></div></div><div><em>Step 2</em><h3>We check the bettors</h3><p>People bet on the weather at Kalshi. Their prices show what they expect, and they are often right, so we mix that in.</p></div></div><div class="st4"><div class="art" aria-hidden="true"><span class="yn4" style="--c:#4fe08d">Yes</span><span class="yn4" style="--c:#ff5a48">No</span><span class="yn4" style="--c:#7b848e">Skip</span></div><div><em>Step 3</em><h3>We lock in our picks</h3><p>After 8 PM Eastern we choose up to 5 likely winners with the best prices. The prediction keeps updating all day, but the picks never change.</p></div></div><div class="st4"><div class="art" aria-hidden="true"><span class="rs" style="--c:#4fe08d">✓</span><span class="rs" style="--c:#4fe08d">✓</span><span class="rs" style="--c:#ff5a48">✕</span><span class="rs" style="--c:#4fe08d">✓</span></div><div><em>Step 4</em><h3>We show every result</h3><p>We never change a bet after it is picked. Wins and losses both go on our record.</p></div></div></div><div class="c"><h2>What the colors mean</h2><div class="cols"><p style="--c:#4fe08d"><b>Very sure</b>The high is nearly settled.</p><p style="--c:#ffd04d"><b>Fairly sure</b>One answer is clearly ahead.</p><p style="--c:#ff8a35"><b>Not so sure</b>It could still go a few ways.</p><p style="--c:#ff4b3a"><b>Just a guess</b>Wide open.</p></div></div><div class="c" id="up"><h2>Latest update</h2><div id="news"></div></div><div class="dim small"><p>Practice calls only. We don't trade real money on these, and this is not financial advice. The $10 examples are estimates: they use the price when this page was updated and include Kalshi's fee, and prices move. Trading on Kalshi can lose you money and is for adults 18 and over. <span id="ft"></span></p><p>Forecasts: National Weather Service, with its National Blend of Models and aviation model (LAMP) via Iowa State University, and MET Norway, which runs Yr (CC BY 4.0). Prices and results: Kalshi. Not affiliated with either.</p></div></div></section></div>
 <div class="pg" id="p-city" hidden><section class="sh " tabindex="-1" role="dialog" aria-modal="true" aria-label="City"><header><button class="bk" aria-label="Go back"><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5l-7 7 7 7"/></svg>Back</button><b>City</b></header><div class="bd"><div class="strip" id="strip"></div><div class="c s4 now" id="panel"><div class="arrows"><button id="pv" aria-label="Previous city">←</button><button id="nx" aria-label="Next city">→</button></div><div id="card" aria-live="polite"></div></div><div class="b3"><button class="b" data-pg="why" id="bwhy"><strong>Our odds</strong><span>Why we picked it</span></button><button class="b" data-pg="hours" id="bhr"><strong>Hourly</strong><span>Every forecast</span></button><button class="b" data-pg="odds"><strong>All ranges</strong><span>Us and bettors</span></button></div></div></section></div>
 <div class="pg" id="p-why" hidden><section class="sh " tabindex="-1" role="dialog" aria-modal="true" aria-label="Our odds"><header><button class="bk" aria-label="Go back"><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5l-7 7 7 7"/></svg>Back</button><b>Our odds</b></header><div class="bd"><h2 class="pt" data-city></h2><div id="whyb"></div></div></section></div>
 <div class="pg" id="p-hours" hidden><section class="sh w2" tabindex="-1" role="dialog" aria-modal="true" aria-label="Hour by hour"><header><button class="bk" aria-label="Go back"><svg width="10" height="17" viewBox="0 0 10 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5l-7 7 7 7"/></svg>Back</button><b>Hour by hour</b></header><div class="bd"><div class="c s12" id="hr"><div class="h"><h2 id="hh"></h2><span class="dim" id="hd" style="font-size:14.5px"></span></div><div class="src" id="src"></div><svg id="hc" role="img" aria-label="Hourly temperature from each source"></svg><p id="hb" class="hb" hidden></p><p class="dim" id="hn" style="font-size:14px;margin-top:8px"></p></div></div></section></div>
@@ -1512,7 +1718,7 @@ const spark=p=>{const v=p.past.map((y,i)=>[i,y]).filter(a=>a[1]!=null);if(v.leng
 const side=x=>x.pick&&(x.pick.side==='YES'?x.pick.model:1-x.pick.model);
 const vis=t=>Math.max(26,Math.min(88,t)),gap=x=>x.pick?side(x)-x.pick.cost:-1;
 if(D.discord)$('cta').innerHTML=`<a class="cta" href="${esc(D.discord)}">Join the Discord</a>`;
-const SPOT={'Atlanta':'Hartsfield-Jackson Airport','Austin':'Austin-Bergstrom Airport','Boston':'Logan Airport','Chicago':'Midway Airport','Dallas':'DFW Airport','Denver':'Denver International Airport','Houston':'Hobby Airport','Las Vegas':'Harry Reid Airport','Los Angeles':'LAX Airport','Miami':'Miami International Airport','Minneapolis':'Minneapolis-St. Paul Airport','New Orleans':'Louis Armstrong Airport','New York':'Central Park','Oklahoma City':'Will Rogers Airport','Philadelphia':'Philadelphia International Airport','Phoenix':'Sky Harbor Airport','San Antonio':'San Antonio International Airport','San Francisco':'SFO Airport','Seattle':'Sea-Tac Airport','Washington DC':'Reagan National Airport'},odds=p=>p.now,paid=p=>p.check&&p.check.now||p.cost,call=p=>esc(odds(p)<.5?`Long shot: ${p.side==='YES'?'':'not '}${p.range}`:p.side==='YES'?(odds(p)<.65?`Leaning ${p.range}`:`It will be ${p.range}`):`It won't be ${p.range}`),short=p=>esc(`${p.side==='YES'?'':'Not '}${p.range}${odds(p)<.5?' (long shot)':''}`),risk=p=>{const l=1-(odds(p)+paid(p))/2,k=l<.2?0:l<.35?1:l<.5?2:3;return{l,k,name:['Lower','Medium','High','Very high'][k]}},why=t=>`The bettors' prices are too close to our own odds here. We only bet when we're fairly sure and it pays enough.`,clock=h=>h===0?'12 AM':h<12?h+' AM':h===12?'12 PM':h-12+' PM',hi=t=>t.live?t.live.high:t.f,nums=r=>(r.match(/-?\d+/g)||[]).map(Number),kind=r=>/below/.test(r)?'lo':/above/.test(r)?'hi':'in',
+const SPOT={'Atlanta':'Hartsfield-Jackson Airport','Austin':'Austin-Bergstrom Airport','Boston':'Logan Airport','Chicago':'Midway Airport','Dallas':'DFW Airport','Denver':'Denver International Airport','Houston':'Hobby Airport','Las Vegas':'Harry Reid Airport','Los Angeles':'LAX Airport','Miami':'Miami International Airport','Minneapolis':'Minneapolis-St. Paul Airport','New Orleans':'Louis Armstrong Airport','New York':'Central Park','Oklahoma City':'Will Rogers Airport','Philadelphia':'Philadelphia International Airport','Phoenix':'Sky Harbor Airport','San Antonio':'San Antonio International Airport','San Francisco':'SFO Airport','Seattle':'Sea-Tac Airport','Washington DC':'Reagan National Airport'},odds=p=>p.now,paid=p=>p.check&&p.check.now||p.cost,call=p=>esc(odds(p)<.5?`Long shot: ${p.side==='YES'?'':'not '}${p.range}`:p.side==='YES'?(odds(p)<.65?`Leaning ${p.range}`:`It will be ${p.range}`):`It won't be ${p.range}`),short=p=>esc(`${p.side==='YES'?'':'Not '}${p.range}${odds(p)<.5?' (long shot)':''}`),risk=p=>{const l=1-(odds(p)+paid(p))/2,k=l<.2?0:l<.35?1:l<.5?2:3;return{l,k,name:['Lower','Medium','High','Very high'][k]}},why=t=>`The bettors' prices are too close to our own odds here. We only bet when we're fairly sure and it pays enough.`,clock=h=>h===0?'12 AM':h<12?h+' AM':h===12?'12 PM':h-12+' PM',hi=t=>t.guess,nums=r=>(r.match(/-?\d+/g)||[]).map(Number),kind=r=>/below/.test(r)?'lo':/above/.test(r)?'hi':'in',
 inside=(r,v)=>{const n=nums(r),k=kind(r),or=/or /.test(r);return k==='lo'?v<=n[0]-(or?0:1):k==='hi'?v>=n[0]+(or?0:1):v>=n[0]&&v<=n[n.length-1]},
 wins=(p,v)=>inside(p.range,v)===(p.side==='YES'),
 plain=p=>{const n=nums(p.range),k=kind(p.range),w=k==='lo'?`${n[0]}° or colder`:k==='hi'?`${n[0]}° or hotter`:n[1]-n[0]===1?`${n[0]}° or ${n[1]}°`:`${n[0]}° to ${n[1]}°`;return`We think the hottest it gets ${p.side==='YES'?'<b>will</b>':'<b>won\'t</b>'} be ${w}.`},
@@ -1526,11 +1732,15 @@ $('sub').textContent=`We guess the hottest it will get in 20 cities, then pick b
 const RC=['#4fe08d','#ffd04d','#ff8a35','#ff4b3a'],mix=(a,b,k)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-k)+parseInt(b.slice(i,i+2),16)*k).toString(16).padStart(2,'0')).join(''),
 heat=l=>{const S=[[.17,RC[0]],[.275,RC[1]],[.42,RC[2]],[.55,RC[3]]];if(l<=.17)return RC[0];for(let i=1;i<4;i++)if(l<=S[i][0])return mix(S[i-1][1],S[i][1],(l-S[i-1][0])/(S[i][0]-S[i-1][0]));return RC[3]},
 // the verdict on a bet right now: its risk, made worse if the price no longer pays or the bet is going badly
-ver=p=>{const q=p.check&&p.check.say;if(q==='closed')return{l:.5,k:4,name:'Closed',txt:'Betting on this one is over.'};let l=risk(p).l,txt='',bad=odds(p)<=paid(p);if(bad){l=Math.max(l,.46);txt=odds(p)<.35?'This one will probably lose.':'It costs more than the odds are worth.'}if(q==='up'||q==='thin'){l=Math.max(l,.36);txt='The price moved. Not much left to win.'}if(q==='dropped'||q==='losing'){l=Math.max(l,.6);txt='This one is going the wrong way.'}const k=l<.2?0:l<.35?1:l<.5?2:3;return{l,k,name:bad&&k<3?'Bad price':['Good bet','Some risk','Risky','Too risky'][k],txt:txt||['Our odds are strong and the price still pays.','Decent odds, but it could miss.','This could easily miss.','Don\'t bet this one.'][k]}},
-hue=t=>{if(t.over||t.close&&Date.now()>=Date.parse(t.close)||!t.pick)return'#76818e';const v=ver(t.pick);return v.k===4?'#76818e':heat(v.l)},spotOn=l=>Math.max(3,Math.min(97,100-l/.7*100)),ST={Atlanta:'GA',Austin:'TX',Boston:'MA',Chicago:'IL',Dallas:'TX',Denver:'CO',Houston:'TX','Las Vegas':'NV','Los Angeles':'CA',Miami:'FL',Minneapolis:'MN','New Orleans':'LA','New York':'NY','Oklahoma City':'OK',Philadelphia:'PA',Phoenix:'AZ','San Antonio':'TX','San Francisco':'CA',Seattle:'WA'};
+ver=p=>{const q=p.check&&p.check.say;if(q==='closed')return{l:.5,k:4,name:'Closed',txt:'Betting on this one is over.'};let l=risk(p).l,txt='',bad=odds(p)<=paid(p);if(bad){l=Math.max(l,.46);txt=odds(p)<.35?'This one will probably lose.':'It costs more than the odds are worth.'}if(q==='up'||q==='thin'){l=Math.max(l,bad?.36:0);if(bad)txt='The price moved. Not much left to win.';else l=Math.min(l,.34)}if(q==='dropped'||q==='losing'){l=Math.max(l,.6);txt='This one is going the wrong way.'}const k=l<.2?0:l<.35?1:l<.5?2:3;return{l,k,name:bad&&k<3?'Bad price':['Good bet','Some risk','Risky','Too risky'][k],txt:txt||['Our odds are strong and the price still pays.','Decent odds, but it could miss.','This could easily miss.','Don\'t bet this one.'][k]}},
+hue=t=>dayOver()?'#76818e':RC[sureK(sureOf(t))],spotOn=l=>Math.max(3,Math.min(97,100-l/.7*100)),ST={Atlanta:'GA',Austin:'TX',Boston:'MA',Chicago:'IL',Dallas:'TX',Denver:'CO',Houston:'TX','Las Vegas':'NV','Los Angeles':'CA',Miami:'FL',Minneapolis:'MN','New Orleans':'LA','New York':'NY','Oklahoma City':'OK',Philadelphia:'PA',Phoenix:'AZ','San Antonio':'TX','San Francisco':'CA',Seattle:'WA'};
+function sureOf(t){return Math.max(...t.rows.map(r=>r.now))}function sureK(x){return x>=.7?0:x>=.45?1:x>=.3?2:3}
+// the day is over at 7 PM Eastern (or sooner if every city is decided), and the app stays gray until the next picks land
+function et(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return{d:`${p.year}-${p.month}-${p.day}`,h:+p.hour}}
+function dayOver(){if(!T.length||D.demo)return false;const n=et(),d=T[0].date;return n.d>d||n.d===d&&(n.h>=19||T.every(t=>t.over||t.close&&Date.now()>=Date.parse(t.close)))}
 if(T.length){
- const best={};for(const t of T)if(t.pick&&ST[t.city]){const s=ST[t.city];if(!best[s]||risk(t.pick).l<risk(best[s].pick).l)best[s]=t}
- const dc=T.find(t=>t.city==='Washington DC'&&t.pick),lit=Object.entries(best);
+ const best={};for(const t of T)if(ST[t.city]){const s=ST[t.city];if(!best[s]||sureOf(t)>sureOf(best[s]))best[s]=t}
+ const dc=T.find(t=>t.city==='Washington DC'),lit=Object.entries(best);
  const spot=(a,k)=>lit.map(([s,t])=>`<path d="${G.st[s]}" ${a} ${k}="${hue(t)}"/>`).join('');
  $('usa').innerHTML=`<defs><filter id="gw" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="17"/></filter><linearGradient id="ld" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#23272d"/><stop offset="1" stop-color="#16191d"/></linearGradient></defs>
  <path d="${G.land}" fill="url(#ld)"/><g class="gl" filter="url(#gw)" opacity=".95">${spot('','fill')}${dc?`<circle cx="828" cy="269" r="24" fill="${hue(dc)}"/>`:''}</g>
@@ -1538,25 +1748,29 @@ if(T.length){
  $('mini').innerHTML=`<path d="${G.land}" fill="#343a42" stroke="#ffffff70" stroke-width="9" stroke-linejoin="round"/>${spot('','fill')}`;
  $('map').insertAdjacentHTML('beforeend',T.map((t,i)=>`<div class="pin" data-i="${i}" style="left:${G.xy[t.city][0]/9.75}%;top:${G.xy[t.city][1]/6.1}%"><i></i><span>${Math.round(hi(t))}°</span></div>`).join(''));
  $('map').onclick=e=>{const b=$('map').getBoundingClientRect(),a=(e.clientX-b.left)/b.width*975,d=(e.clientY-b.top)/b.height*610;let m=1e9,k=cur;T.forEach((t,i)=>{const[u,v]=G.xy[t.city],z=(u-a)**2+(v-d)**2;if(z<m){m=z;k=i}});show(k);openPg('city')};
- $('key').innerHTML=['Good bet','Some risk','Risky','Too risky'].map((n,i)=>`<span><i style="--c:${RC[i]}"></i>${n}</span>`).join('')+'<span><i style="--c:#2f343b;box-shadow:none"></i>No bet or done</span>';
- $('keyn').textContent='Green is a good bet. Red is too risky, so leave it alone. Dark means we found nothing. Green can still lose.';
+ $('key').innerHTML=['Very sure','Fairly sure','Not so sure','Just a guess'].map((n,i)=>`<span><i style="--c:${RC[i]}"></i>${n}</span>`).join('');
+ $('keyn').textContent='The color shows how sure we are about the high in that city. It gets surer as the day goes on.';
  new ResizeObserver(fit).observe($('map'));
 }
 function fit(){const keep=[],ps=[...document.querySelectorAll('.pin')];ps.sort((a,b)=>b.classList.contains('on')-a.classList.contains('on'));for(const p of ps){p.classList.remove('nolabel');const r=p.getBoundingClientRect();if(keep.some(k=>r.left<k.right+3&&r.right>k.left-3&&r.top<k.bottom+1&&r.bottom>k.top-1))p.classList.add('nolabel');keep.push(p.getBoundingClientRect())}}
 const TRIP=['Seattle','San Francisco','Los Angeles','Las Vegas','Phoenix','Denver','Minneapolis','Chicago','Oklahoma City','Dallas','Austin','San Antonio','Houston','New Orleans','Miami','Atlanta','Washington DC','Philadelphia','New York','Boston'],stop=c=>{const k=TRIP.indexOf(c);return k<0?99:k},ORD=T.map((_,i)=>i).sort((a,b)=>stop(T[a].city)-stop(T[b].city)),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;let shown=-1,flung=false,first=true,stack=[];
 // a city is done when Kalshi closes it, when its prices say it's decided, or when its clock runs out
-const shut=t=>t.over||!!t.close&&Date.now()>=Date.parse(t.close),off=()=>T.length>0&&!D.demo&&T.every(shut),deg=x=>(+x).toFixed(1)+'°',good=T.filter(t=>t.pick&&!shut(t)&&t.pick.now>=.7).sort((a,b)=>b.pick.now-a.pick.now),BEST=good[0];
-function market(){const o=off();document.documentElement.classList.toggle('off',o);const e=$('mk0');e.hidden=!T.length||test;e.innerHTML=`<i></i>${o?'Betting closed. New picks after 8 PM ET':'Betting is open'}`}
+const shut=t=>t.over||!!t.close&&Date.now()>=Date.parse(t.close),off=()=>dayOver(),deg=x=>(+x).toFixed(1)+'°';let BEST=null;
+function cdown(){const e=$('mk0').querySelector('.cd');if(!e||!T.length)return;const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,+x.value])),s=(20*3600-(p.hour*3600+p.minute*60+p.second)+86400)%86400||86400,n=et(),late=off()&&(n.d>T[0].date||n.h>=20),z=x=>String(x).padStart(2,'0');if(late)e.textContent='New predictions any minute now';else{const b=e.querySelector('b');if(b)b.textContent=`${Math.floor(s/3600)}:${z(Math.floor(s/60)%60)}:${z(s%60)}`}}
+async function temps(){if(document.hidden||D.demo)return;for(const t of T){try{const r=await fetch(`https://api.weather.gov/stations/${t.stn}/observations/latest`),o=(await r.json()).properties,v=o.temperature.value;if(v!=null&&Date.now()-Date.parse(o.timestamp)<108e5){t.temp=Math.round(v*1.8+32);document.querySelectorAll(`[data-now="${t.stn}"]`).forEach(e=>{e.hidden=false;e.querySelector('b').textContent=t.temp+'°'})}}catch(e){}}}
+setInterval(cdown,1e3);setTimeout(temps,800);setInterval(temps,3e5);
+function market(){const o=off();document.documentElement.classList.toggle('off',o);const e=$('mk0');e.hidden=!T.length||test;e.innerHTML=`<i></i>${o?'Betting closed<span class="cd">Predictions release in <b></b></span>':'Predictions are now live<span class="cd">Next ones in <b></b></span>'}`;cdown()}
 const chance=t=>t.rows.map(r=>r.now),
-nobet=t=>{if(test)return`<p class="say">Calls start ${day(D.start,{month:'long',day:'numeric'})}.</p>`;const o=chance(t),mx=Math.max(...o),near=ORD.filter(i=>T[i].pick&&ver(T[i].pick).k<3).sort((a,b)=>risk(T[a].pick).l-risk(T[b].pick).l).slice(0,3);return`<div><p class="bet"><b class="off">No bet</b>today</p><p class="dim nw1">${why(t)}</p></div><div><p class="dim nh">Where it could end up</p>${t.rows.map((r,k)=>`<div class="lk${o[k]===mx?' top':''}"><span>${esc(r.range)}</span><u><i style="width:${o[k]/mx*100}%"></i></u><b>${o[k]<.005?'0%':o[k]<.01?'<1%':pct(o[k])}${move(o[k],r.past.map(x=>x==null?null:x/100))}</b></div>`).join('')}</div>${near.length?`<div><p class="dim nh">Today's best bets</p><div class="jump">${near.map(i=>`<button data-go="${i}"><i style="--c:${hue(T[i])}"></i>${esc(T[i].city)}</button>`).join('')}</div></div>`:''}`};
-function card(i){const t=T[i],p=t.pick;return `<div class="h"><div><h2>${esc(t.city)}</h2></div></div><p class="wp">We predict a high of</p><div class="temp">${deg(hi(t))}</div>${t.bettors==null?'':`<p class="bs">Bettors on Kalshi say <b>${deg(t.bettors)}</b></p>`}${shut(t)?`<div class="ver"><b>Done</b><span>This one is decided. Betting is over.</span></div>`:p?`<div class="ver"><b>${ver(p).name}</b><span>${ver(p).txt}</span></div>`:''}${t.live?`<p class="was">Hottest so far: <b>${Math.round(t.live.so_far)}°</b>. Last night we guessed ${Math.round(t.f)}°.</p>`:''}<div class="pick${p?'':' nb'}">${p?`<span class="dim">${ver(p).k===3?'We\'d leave this one alone':'The bet'}</span><p class="bet"><b>${p.side==='YES'?'Yes':'No'}</b>${esc(p.range)}</p><p class="pl">${plain(p)}</p>${ruler(p,hi(t),t.live?t.live.so_far:null)}<p class="rk"><span><i style="--c:#4fe08d"></i>Wins</span><span><i style="--c:#ff5a48"></i>Loses</span><span>▼ ${t.live?'Where it\'s heading':'Our forecast'}</span></p><p class="dim" style="font-size:14px;margin:14px 0 10px">How likely this bet is to win right now:</p><div class="cmp"><div><span>We say</span><u><i style="--c:var(--t);width:${p.now*100}%"></i></u><b><span data-n="now">${Math.round(p.now*100)}</span>%</b></div><div><span>Bettors say</span><u><i style="--c:var(--mk);width:${paid(p)*100}%"></i></u><b>${pct(paid(p))}</b></div></div>${odds(p)<.5&&odds(p)>paid(p)?`<small class="dim" style="display:block;margin-top:9px">Probably won't happen, but we think it's likelier than the market does.</small>`:''}${t.live&&t.live.pick!=null?`<div class="lv"><div><span>Live at ${clock(t.live.hour)}</span><b>${mood(paid(p)<.5?Math.min(t.live.pick,.64):t.live.pick)}</b></div><small class="dim">Chance of winning is ${Math.max(1,Math.min(99,Math.round(t.live.pick*100)))}%${move(p.now,p.past)}. Last night it was ${pct(side(t))}. The odds move all day. Our bet doesn't.</small>${spark(p)}</div>`:''}<div class="risk" style="--c:var(--t)"><div><span>Is it a good bet?</span><b>${ver(p).name}</b></div><div class="rbar"><i style="left:${spotOn(ver(p).l)}%"></i></div><div class="rends"><span>Too risky</span><span>Good bet</span></div></div>${pcheck(p)}<div class="ten"><div><span class="dim">Costs</span><b>${c(p.check&&p.check.now||p.cost)}</b></div><div><span class="dim">Bet $10, could win</span><b class="y">${cash(win(p.check&&p.check.now||p.cost))}</b></div></div>`:nobet(t)}</div>${t.event&&t.close?`<p class="cl">Betting ends ${new Date(t.close).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})} your time</p>`:''}${t.event?`<a class="go${p&&ver(p).k<2?'':' soft'}" href="${esc(link(t))}" target="_blank" rel="noopener">${p&&ver(p).k<2&&(!p.check||p.check.say==='good')?'Open this bet on Kalshi':`See ${esc(t.city)} on Kalshi`} ↗</a>${p&&ver(p).k<2&&(!p.check||p.check.say==='good')?`<p class="tip">On Kalshi, find the <b>${esc(p.range)}</b> row and tap <b>${p.side==='YES'?'Yes':'No'}</b>. It may open on a different row.</p>`:''}`:''}`}
+bar=x=>`<div class="rbar"><i style="left:${Math.max(3,Math.min(97,x*100))}%"></i></div>`,
+nobet=t=>{if(test)return`<p class="say">Calls start ${day(D.start,{month:'long',day:'numeric'})}.</p>`;const o=chance(t),mx=Math.max(...o),near=ORD.filter(i=>T[i].pick&&ver(T[i].pick).k<3).sort((a,b)=>risk(T[a].pick).l-risk(T[b].pick).l).slice(0,3);return`<div><div class="scl"><p><span>How sure we are</span><b>${pct(sureOf(t))}</b></p>${bar(sureOf(t))}<p class="rends"><span>Just a guess</span><span>Very sure</span></p></div><p class="bet"><b class="off">Not a pick</b>today</p><p class="dim nw1">${why(t)}</p></div><div><p class="dim nh">Where it could end up</p>${t.rows.map((r,k)=>`<div class="lk${o[k]===mx?' top':''}"><span>${esc(r.range)}</span><u><i style="width:${o[k]/mx*100}%"></i></u><b>${o[k]<.005?'0%':o[k]<.01?'<1%':pct(o[k])}${move(o[k],r.past.map(x=>x==null?null:x/100))}</b></div>`).join('')}</div>${near.length?`<div><p class="dim nh">Today's best bets</p><div class="jump">${near.map(i=>`<button data-go="${i}"><i style="--c:${hue(T[i])}"></i>${esc(T[i].city)}</button>`).join('')}</div></div>`:''}`};
+function card(i){const t=T[i],p=t.pick;return `<div class="h"><div><h2>${esc(t.city)}</h2></div></div><p class="wp">We predict a high of</p><div class="temp">${deg(hi(t))}</div>${t.bettors==null?'':`<p class="bs">Bettors on Kalshi say <b>${deg(t.bettors)}</b></p>`}${shut(t)?`<div class="ver"><b>Done</b><span>This one is decided. Betting is over.</span></div>`:p?`<div class="ver" style="--t:${off()?"#8b939d":RC[ver(p).k]||"#8b939d"}"><b>${ver(p).name}</b><span>${ver(p).txt}</span></div>`:''}${t.live?`<p class="was">Hottest so far: <b>${Math.round(t.live.so_far)}°</b>. Last night we guessed ${deg(t.first)}.<span data-now="${t.stn}"${t.temp==null?' hidden':''}> Right now: <b>${t.temp}°</b></span></p>`:''}<div class="pick${p?'':' nb'}">${p?`<span class="dim">${ver(p).k===3?'We\'d leave this one alone':'The bet'}</span><p class="bet"><b>${p.side==='YES'?'Yes':'No'}</b>${esc(p.range)}</p><p class="pl">${plain(p)}</p>${ruler(p,hi(t),t.live?t.live.so_far:null)}<p class="rk"><span><i style="--c:#4fe08d"></i>Wins</span><span><i style="--c:#ff5a48"></i>Loses</span><span>▼ ${t.live?'Where it\'s heading':'Our forecast'}</span></p><p class="dim" style="font-size:14px;margin:14px 0 10px">How likely this bet is to win right now:</p><div class="cmp"><div><span>We say</span><u><i style="--c:var(--t);width:${p.now*100}%"></i></u><b><span data-n="now">${Math.round(p.now*100)}</span>%</b></div><div><span>Bettors say</span><u><i style="--c:var(--mk);width:${paid(p)*100}%"></i></u><b>${pct(paid(p))}</b></div></div>${odds(p)<.5&&odds(p)>paid(p)?`<small class="dim" style="display:block;margin-top:9px">Probably won't happen, but we think it's likelier than the market does.</small>`:''}${t.live&&t.live.pick!=null?`<div class="lv"><div><span>Live at ${clock(t.live.hour)}</span><b>${mood(paid(p)<.5?Math.min(t.live.pick,.64):t.live.pick)}</b></div><small class="dim">Chance of winning is ${Math.max(1,Math.min(99,Math.round(t.live.pick*100)))}%${move(p.now,p.past)}. Last night it was ${pct(side(t))}. The odds move all day. Our bet doesn't.</small>${spark(p)}</div>`:''}<div class="risk" style="--c:var(--t)"><div><span>Risk scale</span><b>${ver(p).name}</b></div><div class="rbar"><i style="left:${spotOn(ver(p).l)}%"></i></div><div class="rends"><span>Too risky</span><span>Good bet</span></div></div>${pcheck(p)}<div class="ten"><div><span class="dim">Costs</span><b>${c(p.check&&p.check.now||p.cost)}</b></div><div><span class="dim">Bet $10, could win</span><b class="y">${cash(win(p.check&&p.check.now||p.cost))}</b></div></div>`:nobet(t)}</div>${t.event&&t.close?`<p class="cl">Betting ends ${new Date(t.close).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'})} your time</p>`:''}${t.event?`<a class="go${p&&ver(p).k<2?'':' soft'}" href="${esc(link(t))}" target="_blank" rel="noopener">${p&&ver(p).k<2&&(!p.check||p.check.say==='good')?'Open this bet on Kalshi':`See ${esc(t.city)} on Kalshi`} ↗</a>${p&&ver(p).k<2&&(!p.check||p.check.say==='good')?`<p class="tip">On Kalshi, find the <b>${esc(p.range)}</b> row and tap <b>${p.side==='YES'?'Yes':'No'}</b>. It may open on a different row.</p>`:''}`:''}`}
 const last={};function roll(){const C=$('card');for(const e of C.querySelectorAll('[data-n]')){const k=e.dataset.n,b=+e.textContent,a=last[k];last[k]=b;if(calm||a==null||a===b)continue;C.setAttribute('aria-busy','true');const t0=performance.now();e.textContent=a;const f=now=>{if(!e.isConnected)return;const q=Math.min(1,(now-t0)/500);e.textContent=Math.round(a+(b-a)*(1-(1-q)**3));if(q<1)requestAnimationFrame(f);else C.removeAttribute('aria-busy')};requestAnimationFrame(f)}}
-const RIB='<span class="rib"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3 6.6 7 .8-5.200 4.800 1.400 7L12 17.700 5.800 21.200l1.400-7L2 9.400l7-.8z"/></svg>Top pick</span>',SAFE4=[['#4fe08d','Low risk'],['#ffd04d','Some risk'],['#ff8a35','Risky'],['#ff4b3a','Coin flip']],fav=(now,yes)=>{const s=now>=.5,p=s?now:1-now,cost=s?yes:1-yes,k=p>=.85?0:p>=.7?1:p>=.58?2:3;return{side:s?'Yes':'No',c:SAFE4[k][0],name:SAFE4[k][1],little:k<2&&cost>=.95}},TS=[[20,[70,130,255]],[45,[120,108,240]],[60,[178,104,226]],[80,[232,104,178]],[110,[240,90,140]]],tint=t=>{if(shut(t))return'#7b848e';if(t.pick&&ver(t.pick).k<4)return hue(t);const x=Math.max(20,Math.min(110,hi(t)));let i=1;while(TS[i][0]<x)i++;const[a,A]=TS[i-1],[b,B]=TS[i],k=(x-a)/(b-a);return`rgb(${A.map((v,j)=>Math.round(v+(B[j]-v)*k))})`},paint=t=>document.documentElement.style.setProperty('--sky',typeof t==='string'?t:tint(t));
+const RIB='<span class="rib"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3 6.6 7 .8-5.200 4.800 1.400 7L12 17.700 5.800 21.200l1.400-7L2 9.400l7-.8z"/></svg>Top profitable</span>',SAFE4=[['#4fe08d','Low risk'],['#ffd04d','Some risk'],['#ff8a35','Risky'],['#ff4b3a','Coin flip']],fav=(now,yes)=>{const s=now>=.5,p=s?now:1-now,cost=s?yes:1-yes,k=p>=.85?0:p>=.7?1:p>=.58?2:3;return{side:s?'Yes':'No',c:SAFE4[k][0],name:SAFE4[k][1],little:k<2&&cost>=.95}},TS=[[20,[70,130,255]],[45,[120,108,240]],[60,[178,104,226]],[80,[232,104,178]],[110,[240,90,140]]],tint=t=>hue(t),paint=t=>document.documentElement.style.setProperty('--sky',typeof t==='string'?t:tint(t));
 function show(i){cur=(i+T.length)%T.length;const t=T[cur],p=t.pick;if(stack[stack.length-1]==='city')paint(t);const mx=Math.max(...t.rows.flatMap(r=>[r.now,r.bettors])),P=$('panel'),C=$('card'),at=ORD.indexOf(cur),was=ORD.indexOf(shown),n=ORD.length,hop=((at-was)%n+n)%n,dir=hop===0?0:hop<=n/2?1:-1;
  document.documentElement.style.setProperty('--t',hue(t));document.documentElement.classList.toggle('gold',!p);
  if(shown!==cur){const h0=P.offsetHeight,mk=$('mk'),x0=mk&&mk.style.left;C.innerHTML=card(cur);
   if(shown>=0&&!calm){C.animate([{transform:`translateX(${flung?dir*P.offsetWidth*.9:dir*46}px)`,opacity:flung?.4:0},{transform:'none',opacity:1}],{duration:flung?260:300,easing:'cubic-bezier(.2,.8,.2,1)'});const h1=P.offsetHeight;if(h0&&h1&&h0!==h1)P.animate([{height:h0+'px'},{height:h1+'px'}],{duration:300,easing:'cubic-bezier(.2,.8,.2,1)'});const m=$('mk');if(m&&x0){const x1=m.style.left;m.style.left=x0;m.offsetWidth;m.style.left=x1}}
-  shown=cur;roll();const W=$('whyb'),m=C.querySelector('.cmp');W.innerHTML='';if(m){const x=m.nextElementSibling;[m.previousElementSibling,m,x&&x.matches('small')?x:null,C.querySelector('.lv'),C.querySelector('.risk')].forEach(e=>e&&W.append(e))}$('bwhy').hidden=!m;document.querySelector('[data-city]').textContent=p?`${t.city}: ${p.side==='YES'?'Yes':'No'} on ${p.range}`:t.city}
+  shown=cur;roll();const W=$('whyb'),m=C.querySelector('.cmp');W.innerHTML='';if(m){const x=m.nextElementSibling;[m.previousElementSibling,m,x&&x.matches('small')?x:null,C.querySelector('.lv')].forEach(e=>e&&W.append(e))}$('bwhy').hidden=!m;document.querySelector('[data-city]').textContent=p?`${t.city}: ${p.side==='YES'?'Yes':'No'} on ${p.range}`:t.city}
  
  $('ot').textContent=`All the odds for ${t.city}`;
  $('odds').innerHTML=t.rows.map(r=>`<div class="${p&&p.range===r.range?'pk':''}"><div class="pair"><i style="--c:var(--t);height:${r.now/mx*88}%"><em>${Math.round(r.now*100)}</em></i><i style="--c:var(--mk);height:${r.bettors/mx*88}%"><em>${Math.round(r.bettors*100)}</em></i></div><div class="lb">${esc(r.range)}</div></div>`).join('');
@@ -1592,54 +1806,71 @@ if(T.length)show(cur);else document.querySelectorAll('.pop3,.bx,.tabbar,#safe,.m
 // score
 const S=D.score,N=D.daily.length,won=D.daily.filter(d=>d.model<d.market).length;
 $('v0').textContent=S.days?pct(S.model_right/S.days):'–';$('v1').textContent=S.days?pct(S.market_right/S.days):'–';$('v3').textContent=S.picks?usd(S.profit):'–';
-function record(S,tiers,N){const g=S.picks,up=S.profit>0,need=g?S.cost/g:0,cl=g?up?'good':'bad':'';
-$('allt').innerHTML=g?`<b class="${cl}">${pct(S.wins/g)}</b> right, ${S.wins} of ${g}`:'No bets graded yet';
-$('rv').className='v '+cl;$('rv').textContent=g?pct(S.wins/g):'0 of 0';
-$('rc').textContent=g?`${S.wins} of ${g} bets right`:'No bets graded yet';
-$('rp').textContent=g?`At these prices we need ${pct(need)} right to break even. One of each bet would have ${up?'made':'lost'} ${usd(Math.abs(S.profit)).replace('+','')}.${N<D.enough?` Only ${N} day${N===1?'':'s'} in, so it's too early to trust.`:''}`:`We started on ${day(D.start,{month:'long',day:'numeric'})}. Every bet gets counted here once its official result is in, wins and losses.`;
-$('tiers').innerHTML=g?['Good bet','Some risk','Risky','Too risky'].map((t,k)=>`<div class="tier" style="--c:${RC[k]}"><span>${t}</span><i><u style="width:${tiers[k][1]?tiers[k][0]/tiers[k][1]*100:0}%"></u></i><span>${tiers[k][1]?`${tiers[k][0]} of ${tiers[k][1]}`:'none'}</span></div>`).join('')+'<small class="dim">Split by how each bet looked when we picked it.</small>':''}
-record(S,D.tiers,N);
+const soon=()=>'First results soon';
+// every day: g = more right than wrong, r = more wrong, w = exactly half, wait = not graded yet, none = no picks
+const DAYS=D.days.map(d=>{const b=d.bets.map(b=>{if(b.won!=null||!T.length||d.date!==T[0].date)return b;const t=T.find(t=>t.city===b.city);return{...b,live:t&&t.live&&t.pick?t.pick.now:null}}),G=b.filter(x=>x.won!=null),W=G.filter(x=>x.won).length,L=b.filter(x=>x.won==null&&x.live!=null);
+return{...d,bets:b,n:G.length,w:W,p:G.reduce((a,x)=>a+x.profit,0),live:L,k:!b.length?'none':G.length<b.length?'wait':W*2>G.length?'g':W*2<G.length?'r':'w'}}),
+lastDay=DAYS.length?DAYS[DAYS.length-1].date:D.start,ago=(d,n)=>{const x=new Date(d+'T12:00Z');x.setUTCDate(x.getUTCDate()-n);return x.toISOString().slice(0,10)};
+let SPAN='week';
+function record(){const n=SPAN==='week'?7:SPAN==='month'?30:Math.max(30,Math.ceil(DAYS.length/30)*30),from=ago(lastDay,n-1),R=DAYS.filter(d=>d.date>=from),g=R.reduce((a,d)=>a+d.n,0),w=R.reduce((a,d)=>a+d.w,0),p=R.reduce((a,d)=>a+d.p,0);
+$('span').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===SPAN));
+$('rv').className='v '+(g?w*2>g?'good':w*2<g?'bad':'':'');$('rv').textContent=g?pct(w/g):soon();
+$('rc').innerHTML=g?`${w} of ${g} right<span class="dim">${p<0?'Down':'Up'} $${Math.abs(p).toFixed(2)} if you bought one of each</span>`:'Kalshi posts official results the morning after.';
+$('days').className='d-'+SPAN;
+// the newest day is on the right; when a new one arrives, the oldest drops off the week but stays in month and all time
+$('days').innerHTML=Array.from({length:n},(_,i)=>{const d=SPAN==='all'?ago(DAYS.length>30?lastDay:ago(D.start,-29),n-1-i):ago(lastDay,n-1-i),x=DAYS.find(y=>y.date===d),lab=x?x.bets.length?x.n?`${x.w} of ${x.n}`:'going':'no picks':'';return`<button class="k-${x?x.k:'off'}" ${x&&x.bets.length?`data-d="${d}"`:'disabled'} aria-label="${day(d,{weekday:'long',month:'long',day:'numeric'})}${lab?': '+lab:''}">${SPAN==='week'?`<i></i><b>${day(d,{weekday:'narrow'})}</b><small>${x&&x.n?`${x.w}/${x.n}`:x&&x.bets.length?'live':''}</small>`:SPAN==='month'?`<i>${+d.slice(8)}</i>`:'<i></i>'}</button>`}).join('')}
+$('span').onclick=e=>{const b=e.target.closest('button');if(b){SPAN=b.dataset.k;record()}};
+$('days').onclick=e=>{const b=e.target.closest('[data-d]'),x=b&&document.querySelector(`#dlist [data-day="${b.dataset.d}"]`);if(x){x.open=true;x.scrollIntoView({behavior:calm?'auto':'smooth',block:'nearest'})}};
+record();
+$('allt').innerHTML=S.picks?`<b>${pct(S.wins/S.picks)}</b> right, ${S.wins} of ${S.picks}`:soon();
+$('dlist').innerHTML=DAYS.slice().reverse().map((d,n)=>{const ahead=d.live.filter(b=>b.live>=.5).length,v=!d.bets.length?'No picks':d.k==='wait'?d.n?`${d.w} of ${d.n} so far`:d.live.length?`${ahead} of ${d.live.length} ahead now`:'Not started':`${d.w} of ${d.n} right`,st=b=>b.won==null?b.live==null?['#8b939d','Waiting']:b.live>=.65?['#4fe08d',pct(Math.min(.99,b.live))+' now']:b.live>=.35?['#ffd04d',pct(b.live)+' now']:['#ff5a48',pct(Math.max(.01,b.live))+' now']:b.won?['#4fe08d','✓ Won']:['#ff5a48','✕ Lost'];
+return`<details class="c dd2 k-${d.k}" data-day="${d.date}"${d.bets.length?'':' data-e'}><summary><i></i><strong>${day(d.date,{weekday:'short'})}<small>${day(d.date,{month:'short',day:'numeric'})}</small></strong><span>${v}</span></summary>${d.bets.slice().sort((a,b)=>(b.won==null?b.live||0:+b.won)-(a.won==null?a.live||0:+a.won)).map(b=>{const[c0,w]=st(b);return`<div class="r5" style="--c:${c0}"><strong>${esc(b.city)}</strong><span>${b.side==='YES'?'Yes':'No'} on ${esc(b.range)}</span><b>${w}</b></div>`}).join('')}</details>`}).join('');
+$('tiers').innerHTML=S.picks?'<h2 style="margin-bottom:10px">By risk when we picked it</h2>'+['Good bet','Some risk','Risky','Too risky'].map((t,k)=>`<div class="tier" style="--c:${RC[k]}"><span>${t}</span><i><u style="width:${D.tiers[k][1]?D.tiers[k][0]/D.tiers[k][1]*100:0}%"></u></i><span>${D.tiers[k][1]?`${D.tiers[k][0]} of ${D.tiers[k][1]}`:'none'}</span></div>`).join(''):'';
 // hourly bets
 function hbets(t){const b=D.bets[t.city],e=$('hb');e.hidden=!b;if(b)e.innerHTML=`Hourly bettors expect <b>${Math.round(b.temp)}°</b> at ${(b.hour%12)||12} ${b.hour<12?'AM':'PM'}.<small>${b.used?"They've been sharper than us here, so they help set today's number.":b.days<b.need?`We're checking them against real temperatures first: day ${Math.max(1,b.days)} of ${b.need}.`:"They haven't clearly beaten our own forecast here, so we don't use them yet."}</small>`}
 // the crowd
-{const L=D.tops.map(s=>({s,i:T.findIndex(t=>t.city===s.city)})).filter(x=>x.i>=0&&!shut(T[x.i])),say=s=>s.side==='YES'?'Yes':'No',two=x=>Math.min(99,Math.round(x*100))+'%',col=(s,n)=>n===0?'#ffc233':s.now>=.85?'#4fe08d':'#7cc7ff';
+{const say=p=>p.side==='YES'?'Yes':'No',two=x=>x>=.995?'99%+':x<.01?'<1%':Math.round(x*100)+'%',
+// what a $10 bet should earn on average if our chance is right
+gain=p=>p.now*(10+win(paid(p)))-10,done=t=>shut(t)||t.pick.now>=.97||t.pick.now<=.03,
+L=T.map((t,i)=>({t,i,p:t.pick})).filter(x=>x.p).map(x=>({...x,g:gain(x.p),x:done(x.t)})).sort((a,b)=>a.x-b.x||(a.x?b.p.now-a.p.now:b.g-a.g));
+BEST=!off()&&L[0]&&!L[0].x&&L[0].g>0?L[0].t:null;
+const col=o=>off()?'#8b939d':o.t===BEST?'#ffc233':o.p.now>=.8?RC[0]:o.p.now>=.6?RC[1]:o.p.now>=.4?RC[2]:RC[3],mood2=o=>o.x?o.p.now>=.5?'Looks like a win':'Looks like a loss':o.t.live?o.p.now>=.65?'Winning so far':o.p.now>=.35?'Could go either way':'Losing so far':'';
+window.pickCol=t=>col(L.find(o=>o.t===t));
 $('p3a').hidden=L.length<2;
-$('popl').innerHTML=L.map(({s,i},n)=>`<button class="tx" data-i="${i}" style="--c:${col(s,n)}">${n?'':RIB}<u>${Math.round(hi(T[i]))}°</u><div><strong>${esc(s.city)}</strong><span><b class="yn">${say(s)}</b><span style="white-space:nowrap">${esc(s.range)}</span></span></div><em>${two(s.now)}<small>$10 wins ${cash(win(s.cost))}</small></em></button>`).join('');
+$('popl').innerHTML=L.map(o=>`<button class="tx" data-i="${o.i}" style="--c:${col(o)}">${o.t===BEST?RIB:''}<u>${Math.round(hi(o.t))}°</u><div><strong>${esc(o.t.city)}</strong><span><b class="yn">${say(o.p)}</b><span style="white-space:nowrap">${esc(o.p.range)}</span></span></div><em>${two(o.p.now)}<small>${mood2(o)||`$10 wins ${cash(win(paid(o.p)))}`}</small></em>${bar(o.p.now)}</button>`).join('');
 $('popl').onclick=e=>{const b=e.target.closest('button');if(b){show(+b.dataset.i);openPg('city')}};
-$('p3').innerHTML=L.slice(0,5).map(({s,i},n)=>{const t=T[i],no=s.side==='NO',go=`href="${esc(link(t))}" target="_blank" rel="noopener"`;
-return`<article class="pc3${n?'':' hot'}" data-i="${i}" data-c="${col(s,n)}" style="--c:${col(s,n)}">${n?'':RIB}<button class="pn"><strong>${esc(t.city)}</strong><span>Will the high be ${esc(s.range)}?</span></button>
-<div class="an"><div><small>We predict</small><b>${deg(hi(t))}</b>${t.bettors==null?'':`<small>Bettors say ${deg(t.bettors)}</small>`}</div><div><small>We say ${say(s)}</small><b>${two(s.now)}</b><small>chance to win</small></div></div>
-<a class="bet1" ${go}>Bet ${say(s)} on Kalshi<small>$10 wins ${cash(win(s.cost))}</small></a></article>`}).join('')||`<div class="none"><strong>${off()?'Betting is done for today':'No strong picks right now'}</strong><span>${off()?'New picks come after 8 PM Eastern.':'We only show a bet here when we think it will win.'}</span></div>`;
+$('p3').innerHTML=L.map(o=>{const{t,p}=o,good=!o.x&&!off()&&o.g>0,go=`href="${esc(link(t))}" target="_blank" rel="noopener"`;
+return`<article class="pc3${t===BEST?' hot':''}" data-i="${o.i}" data-c="${col(o)}" style="--c:${col(o)}">${t===BEST?RIB:''}<div class="q3"><button class="pn"><span>${esc(t.city)}</span><strong class="do">${good?'Bet':'We say'} <i>${say(p)}</i> on ${esc(p.range)}</strong></button><span class="nowt" data-now="${t.stn}"${t.temp==null?' hidden':''}>Now<b>${t.temp}°</b></span></div>
+<div class="an"><div><small>We predict</small><b>${deg(hi(t))}</b><small>Last night ${deg(t.first)}</small></div><div><small>Chance to win</small><b>${two(p.now)}</b><small>${mood2(o)||`Costs ${c(paid(p))}`}</small></div></div>
+<div class="scl">${bar(p.now)}<p class="rends"><span>Likely to lose</span><span>Likely to win</span></p></div>
+${o.x||off()?`<p class="ti">${off()?'Betting closed. ':''}Not official until Kalshi posts the result.</p>`:good?`<div><a class="bet1" ${go}>Open on Kalshi<small>$10 wins ${cash(win(paid(p)))}</small></a><p class="ti">Find the row <b>${esc(p.range)}</b> and tap <b>${say(p)}</b>.</p></div>`:`<div><a class="bet1 no" ${go}>See it on Kalshi<small>${c(paid(p))}</small></a><p class="ti">${p.now>=.5?'Likely to win, but it costs too much to be worth it.':'We wouldn\'t buy this one now.'}</p></div>`}</article>`}).join('')||`<div class="none"><strong>${off()?'Done for today':'No picks yet'}</strong><span>Predictions release at 8 PM Eastern.</span></div>`;
 const R=$('p3'),cs=[...R.children];$('dots').innerHTML=cs.length>1?cs.map((_,k)=>`<button aria-label="Card ${k+1} of ${cs.length}"></button>`).join(''):'';const at=()=>{let k=0,m=1e9;cs.forEach((e,i)=>{const z=Math.abs(e.offsetLeft-R.offsetLeft-R.scrollLeft);if(z<m){m=z;k=i}});if(R.scrollLeft+R.clientWidth>=R.scrollWidth-4&&R.scrollWidth>R.clientWidth+4)k=cs.length-1;[...$('dots').children].forEach((e,i)=>e.setAttribute('aria-current',i===k));if(k!==on3&&cs[k]){on3=k;if(!stack.length)paint(cs[k].dataset.c||'#7b848e')}};let on3=-1;window.homeSky=()=>{if(cs[on3])paint(cs[on3].dataset.c||'#7b848e')};at();let was0=off();setInterval(()=>{market();if(off()!==was0)location.reload()},6e4);R.addEventListener('scroll',at,{passive:true});$('dots').onclick=e=>{const k=[...$('dots').children].indexOf(e.target.closest('button'));if(k>=0)R.scrollTo({left:cs[k].offsetLeft-R.offsetLeft,behavior:calm?'auto':'smooth'})};
 R.onclick=e=>{if(e.target.closest('a'))return;const b=e.target.closest('.pc3');if(b){show(+b.dataset.i);openPg('city')}}}$('popl').onclick=e=>{const b=e.target.closest('button');if(b){show(+b.dataset.i);openPg('city')}};
 if(!S.picks)$('full').hidden=true;
 $('std').innerHTML='<p style="margin-top:16px">Wins, losses and the hourly tracking are in your report on GitHub, in the file my_report.md.</p>';
 {const B=D.board2.sort((a,b)=>a.off-b.off),N2={ours:'High Caller',nws:'Weather Service',nbm:'Blend of Models',lamp:'Aviation model',yr:'Yr (Norway)'};$('lb').hidden=!Object.keys(D.hours).length;$('lrn').textContent='It checks real temperatures against every forecast, every hour.';const m=Math.max(...B.map(b=>b.off),.1);$('lbr').nextElementSibling.hidden=!B.length;$('lbr').innerHTML=B.map(b=>`<div class="lb2"><span>${N2[b.source]}</span><div><i style="width:${b.off/m*100}%"></i></div><span>${b.off.toFixed(1)}° off<br><small class="dim">${Math.abs(b.lean)<.3?'no lean':`runs ${Math.abs(b.lean).toFixed(1)}° ${b.lean<0?'cold':'warm'}`}</small></span></div>`).join('')}
-$('days').innerHTML=Array.from({length:Math.max(30,Math.ceil(N/30)*30)},(_,i)=>{const d=D.daily[i];return`<i class="${d?d.model<d.market?'y':'n':''}"></i>`}).join('');
-$('dl').textContent=N?D.daily.slice(-7).reverse().filter(d=>d.picks).map(d=>`${day(d.date,{weekday:'short'})} ${d.wins}/${d.picks}`).join(' · ')+'. '+'One block per day. Colored: we were closer. Gray: the market was closer.':'One block per day. They fill in as results come in.';
 function line(){const s=$('line'),w=s.clientWidth,h=170;if(w<80)return;let a=0;const v=[0,...D.daily.map(d=>a+=d.profit)],n=Math.max(30,v.length-1),lo=Math.min(-1,...v),hi=Math.max(1,...v),X=i=>i/n*(w-58),Y=k=>10+(hi-k)/(hi-lo)*(h-20),pt=v.map((k,i)=>`${X(i).toFixed(1)},${Y(k).toFixed(1)}`),e=v.length-1;
  s.innerHTML=`<defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--t)" stop-opacity=".4"/><stop offset="1" stop-color="var(--t)" stop-opacity="0"/></linearGradient></defs><line x1="0" x2="${w}" y1="${Y(0)}" y2="${Y(0)}" stroke="#fff" stroke-opacity=".28" stroke-dasharray="3 6"/>`+(e?`<path d="M0,${h}L${pt.join('L')}L${X(e)},${h}Z" fill="url(#f)"/><polyline points="${pt.join(' ')}" fill="none" stroke="var(--t)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(e)}" cy="${Y(v[e])}" r="6" fill="#fff"/><text x="${X(e)+13}" y="${Y(v[e])+5}" fill="#fff" font-size="15" font-weight="650">${usd(v[e])}</text>`:`<circle cx="6" cy="${Y(0)}" r="6" fill="#fff"/><text x="20" y="${Y(0)-12}" fill="#fff" font-size="15" font-weight="650">$0.00</text>`)}
 new ResizeObserver(line).observe($('line'));
 // picks
-const n=T.filter(t=>t.pick).length;{const n=T.filter(x=>x.pick).length;$('ph').textContent=n?`${n} bet${n===1?'':'s'} for ${day(T[0].date,{weekday:'long'})}`:'No bets today'}
-$('tb').innerHTML=T.map((t,i)=>[t,i]).filter(x=>x[0].pick).sort((a,b)=>ver(a[0].pick).l-ver(b[0].pick).l).map(([t,i])=>`<button class="tx" data-i="${i}" style="--c:${hue(t)}">${t===BEST?RIB:''}<u>${Math.round(hi(t))}°</u><div><strong>${esc(t.city)}</strong><span><b class="yn">${t.pick.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(t.pick.range)}</span></span></div><em>${ver(t.pick).name}<small>${c(t.pick.cost)}, wins ${cash(win(t.pick.cost))}</small></em></button>`).join('');
+const n=T.filter(t=>t.pick).length;{const n=T.filter(x=>x.pick).length;$('ph').textContent=n?`${n} pick${n===1?'':'s'} for ${day(T[0].date,{weekday:'long'})}`:'No picks yet'}
+$('tb').innerHTML=$('popl').innerHTML;
 const SC=x=>x>=.65?0:x>=.35?1:2,SN=['looking good','toss-up','in trouble'],SH=['#4fe08d','#ffd04d','#ff5a48'],score3=(v,names=SN)=>{const n=[0,1,2].map(k=>v.filter(x=>x===k).length);return`<div class="sbar">${n.map((m,k)=>m?`<i style="--c:${SH[k]};--n:${m}"></i>`:'').join('')}</div><div class="sleg">${n.map((m,k)=>m?`<span style="--c:${SH[k]}"><b>${m}</b>${names[k]}${k===1&&m>1?'s':''}</span>`:'').join('')}</div>`};
 {const L=T.filter(x=>x.pick&&x.live&&x.live.pick!=null);if(L.length){$('sb').innerHTML=score3(L.map(x=>SC(x.live.pick)));$('ph').textContent+=': live score';$('ph').nextElementSibling.textContent=`Green is winning, yellow could go either way, red is losing. It changes all day. These are practice picks, not real money.`;
  L.forEach(x=>{const e=$('tb').querySelector(`[data-i="${T.indexOf(x)}"]`),k=SC(x.live.pick);e.style.setProperty('--c',SH[k]);e.querySelector('em').innerHTML=`${mood(x.live.pick)}<small>${Math.round(x.live.so_far)}° so far, ${Math.max(1,Math.min(99,Math.round(x.live.pick*100)))}%</small>`});[...$('tb').children].sort((a,b)=>{const g=e=>{const l=T[+e.dataset.i].live;return l&&l.pick!=null?l.pick:-1};return g(b)-g(a)}).forEach(e=>$('tb').append(e))}}
 {const A=T.filter(x=>x.safe),R=D.safe,lst=(h,n,v)=>v.length?`<p class="lvl">${h}<small>${n}</small></p><div class="txs">${v.sort((a,b)=>a.safe.cost<b.safe.cost?1:-1).map(x=>{const f=x.safe,l=x.live&&x.live.safe,k=l==null?0:SC(l);return`<a class="tx" href="${esc(link(x))}" target="_blank" rel="noopener" style="--c:${SH[k]}"><u>${Math.round(hi(x))}°</u><div><strong>${esc(x.city)}</strong><span><b class="yn">${f.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(f.range)}</span></span></div><em>${l==null?`We say ${pct(f.side==='YES'?f.model:1-f.model)}`:mood(l)}<small>Wins ${cash(win(f.cost))} ↗</small></em></a>`}).join('')}</div>`:'';
 $('safe').hidden=!T.length;$('up').hidden=!D.news.length;$('news').innerHTML=D.news.slice(0,me?2:1).map((n,i)=>`<div class="nw"><time>${esc(n.at)} update</time><span><b>${esc(n.title)}.</b> ${esc(n.short)}.</span>${me?`<pre>${esc(n.post)}</pre><button data-n="${i}">Copy this post</button>`:''}</div>`).join('');$('news').onclick=e=>{const b=e.target.closest('button');if(b)navigator.clipboard.writeText(D.news[+b.dataset.n].post).then(()=>b.textContent='Copied',()=>b.textContent='Press and hold the text to copy')};const NOW=D.sure.map(s=>{const i=T.findIndex(x=>x.city===s.city);return`<a class="tx" href="${esc(link(T[i]))}" target="_blank" rel="noopener" style="--c:#4fe08d"><u>${Math.round(hi(T[i]))}°</u><div><strong>${esc(s.city)}</strong><span><b class="yn">${s.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(s.range)}</span></span></div><em>${Math.min(99,Math.round(s.now*100))}% chance<small>Wins ${cash(win(s.cost))} ↗</small></em></a>`}).join('');
-$('sfn').textContent=A.length+D.sure.length||'';$('sfr').textContent=A.length||NOW?`Tap one to open it on Kalshi. These usually win, but pay little (amounts are for a $10 bet). In our tests they lost a little money overall.${R.n?` Record so far: ${R.wins} of ${R.n} right.`:''}`:'None right now. The sure ones cost so much that there is nothing left to win. This list updates all day.';
+$('sfn').textContent=A.length+D.sure.length||'';$('sfr').textContent=A.length||NOW?`Tap one to open it on Kalshi. They usually win but pay little, and one loss can erase many wins. Amounts are for a $10 bet.${R.n?` Record so far: ${R.wins} of ${R.n} right.`:''}`:'None right now. The sure ones cost too much to be worth it. This list updates all day.';
 $('sfl').innerHTML=(NOW?`<p class="lvl">Safest right now<small>Not part of our record.</small></p><div class="txs">${NOW}</div>`:'')+lst('Safe picks','Picked last night. Usually win.',A.filter(x=>!x.safe.mini))+lst('Mini safe picks','Picked last night. One loss can erase 10 or more wins.',A.filter(x=>x.safe.mini));
 }
-{const P=D.prev;$('prev').hidden=!P;if(P){const G=P.bets.filter(b=>b.won!=null),W=G.filter(b=>b.won).length,all=G.length===P.bets.length,dn=day(P.date,{weekday:'long'});$('pvh').textContent=all?`${dn}: ${W} of ${G.length} right`:`${dn}'s bets, waiting on official results`;const K=b=>b.won==null?(b.live==null?1:SC(b.live)):b.won?0:2;$('pvs').innerHTML=score3(P.bets.map(K),all?['won','','lost']:SN);
- $('pvb').innerHTML=P.bets.slice().sort((a,b)=>K(a)-K(b)).map(b=>`<div class="tx" style="--c:${SH[K(b)]}"><u>${Math.round(b.f)}°</u><div><strong>${esc(b.city)}</strong><span><b class="yn">${b.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(b.range)}</span></span></div><em>${b.won==null?(b.live==null?'Waiting':mood(b.live)):b.won?'Won':'Lost'}<small>${c(b.cost)}</small></em></div>`).join('')}}
-{const B=T.filter(x=>x.pick),L=B.filter(x=>x.live&&x.live.pick!=null);$('b1').textContent=B.length?`${B.length} bet${B.length>1?'s':''} today`:'No bets today';if(T.length&&!T[0].live&&B.length)$('b1').textContent=`${B.length} bet${B.length>1?'s':''} for ${day(T[0].date,{weekday:'short'})}`;$('b1s').innerHTML=L.length?score3(L.map(x=>SC(x.live.pick))):B.length?'See what we picked':'Nothing was good enough'}
+{const B=T.filter(x=>x.pick),L=B.filter(x=>x.live&&x.live.pick!=null);$('b1').textContent=B.length?`${B.length} pick${B.length>1?'s':''} today`:'No picks yet';if(T.length&&!T[0].live&&B.length)$('b1').textContent=`${B.length} pick${B.length>1?'s':''} for ${day(T[0].date,{weekday:'short'})}`;$('b1s').innerHTML=L.length?score3(L.map(x=>SC(x.live.pick))):B.length?'See what we picked':'They come out after 8 PM Eastern'}
 {const s=T.filter(x=>!x.pick).map(x=>x.city);$('sk').textContent=s.length?`Skipping ${s.join(', ')}.`:''}
 $('tb').onclick=e=>{const r=e.target.closest('.tx');if(r){show(+r.dataset.i);openPg('city')}};
 $('skip').textContent=D.skipped.length?'Missing tonight: '+D.skipped.map(s=>s[0]).join(', ')+'.':'';
 if(D.board.length)$('board').innerHTML=`<h2>By city</h2><table><tr><th>City</th><th>Us</th><th>Market</th><th>Calls right</th><th class="r">Profit</th></tr>${D.board.map(b=>`<tr><td><strong>${esc(b.city)}</strong></td><td>${pct(b.model_right/b.days)} <small class="dim wide">${b.model_right}/${b.days}</small></td><td>${pct(b.market_right/b.days)}</td><td>${b.wins}/${b.picks}</td><td class="r ${b.profit<0?'n':'y'}">${usd(b.profit)}</td></tr>`).join('')}</table>`;else $('board').remove();
 if(D.recent.length)$('recent').innerHTML=`<h2>Latest results</h2><table><tr><th>Day</th><th>City</th><th>Call</th><th class="r">Result</th></tr>${D.recent.slice(0,20).map(r=>`<tr><td class="dim">${day(r.date,{month:'short',day:'numeric'})}</td><td>${esc(r.city)}</td><td>${r.pick==='YES'?'':'Not '}${esc(r.range)}</td><td class="r ${r.profit>0?'y':'n'}">${usd(r.profit)}</td></tr>`).join('')}</table>`;else $('recent').remove();
-$('st').innerHTML=`<i style="flex:none;width:9px;height:9px;border-radius:50%;background:${T.length>=15?'#84e3ab':'#ffa15c'}"></i>`+esc(`${T.length} of ${T.length+D.skipped.length} cities. Updated ${D.updated}.`);addEventListener('hashchange',()=>location.reload());if(me)$('fd').textContent='Day '+Math.max(1,Math.floor((new Date()-new Date(D.start+'T00:00'))/864e5)+1)+' · ';if(!me){$('lb').hidden=true;}$('ft').textContent=`Updated ${D.updated}.`;
+function stamp(){const at=new Date(D.made),f=x=>x.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}),nx=new Date(+at+D.every*6e4),old=Date.now()-at>864e5?at.toLocaleDateString('en-US',{weekday:'short'})+' ':'';$('st').innerHTML=`<span>Last updated <b>${old}${f(at)}</b></span><span>Next update <b>${nx>Date.now()?'around '+f(nx):'any minute now'}</b></span>`;$('ft').textContent=`Updated ${f(at)}.`}
+stamp();setInterval(stamp,3e4);addEventListener('hashchange',()=>location.reload());if(me)$('fd').textContent='Day '+Math.max(1,Math.floor((new Date()-new Date(D.start+'T00:00'))/864e5)+1)+' · ';if(!me){$('lb').hidden=true;}
 let ours=false;const PG=id=>$('p-'+id),big=matchMedia('(min-width:901px)');
 function draw(next,anim){const old=stack;stack=next.filter(PG);const top=stack[stack.length-1],gone=old[old.length-1];
  document.querySelectorAll('.pg').forEach(p=>{const k=stack.indexOf(p.id.slice(2));p.getAnimations({subtree:true}).forEach(a=>a.id==='pg'&&a.cancel());p.firstElementChild.style.transform='';p.hidden=k<0;p.style.zIndex=30+k;p.inert=k!==stack.length-1;p.classList.toggle('under',k>=0&&k<stack.length-1)});
