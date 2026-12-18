@@ -455,9 +455,21 @@ def observed(station, zone, day):
     span = f"start={start:%Y-%m-%dT%H:%M:%SZ}&end={start + timedelta(days=1):%Y-%m-%dT%H:%M:%SZ}"
     out = []
     for o in get(f"{NWS}/stations/{station}/observations?{span}")["features"]:
-        c = o["properties"]["temperature"]["value"]
-        out.append((o["properties"]["timestamp"], None if c is None else c * 9 / 5 + 32))
+        out.append((o["properties"]["timestamp"], to_f(o["properties"]["temperature"]["value"])))
     return out
+
+
+def to_f(c):
+    """The station's own whole-degree reading, from the Celsius the weather service sends.
+
+    The hourly reports give Celsius to 0.1, which lands within 0.1 of a whole Fahrenheit degree:
+    round it back to that. The 5-minute reports only give whole Celsius, which can be off by up to
+    a degree, so they are skipped.
+    """
+    if c is None:
+        return None
+    f = c * 9 / 5 + 32
+    return round(f) if abs(f - round(f)) < 0.15 else None
 
 
 def hourly(city, day, only_actual=False):
@@ -1785,8 +1797,8 @@ const TRIP=['Seattle','San Francisco','Los Angeles','Las Vegas','Phoenix','Denve
 // a city is done when Kalshi closes it, when its prices say it's decided, or when its clock runs out
 const shut=t=>t.over||!!t.close&&Date.now()>=Date.parse(t.close),off=()=>dayOver(),deg=x=>(+x).toFixed(1)+'°';let BEST=null;
 function cdown(){const e=$('mk0').querySelector('.cd');if(!e||!T.length)return;const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,+x.value])),s=(20*3600-(p.hour*3600+p.minute*60+p.second)+86400)%86400||86400,n=et(),late=off()&&(n.d>T[0].date||n.h>=20),z=x=>String(x).padStart(2,'0');if(late)e.textContent='New predictions any minute now';else{const b=e.querySelector('b');if(b)b.textContent=`${Math.floor(s/3600)}:${z(Math.floor(s/60)%60)}:${z(s%60)}`}}
-async function temps(){if(document.hidden||D.demo)return;await Promise.all(T.map(async t=>{try{const r=await fetch(`https://api.weather.gov/stations/${t.stn}/observations/latest`),o=(await r.json()).properties,v=o.temperature.value;if(v!=null&&Date.now()-Date.parse(o.timestamp)<108e5){t.temp=v*1.8+32;document.querySelectorAll(`[data-now="${t.stn}"]`).forEach(e=>{e.hidden=false;e.querySelector('b').textContent=deg(t.temp)})}}catch(e){}}))}
-setInterval(cdown,1e3);setTimeout(temps,800);setInterval(temps,3e5);
+async function temps(){if(document.hidden||D.demo)return;await Promise.all(T.map(async t=>{try{const r=await fetch(`https://api.weather.gov/stations/${t.stn}/observations?limit=15&_=${Date.now()}`,{cache:'no-store'}),L=(await r.json()).features.map(x=>x.properties).filter(o=>{const c=o.temperature.value;if(c==null)return false;const f=c*1.8+32;return Math.abs(f-Math.round(f))<.15}).sort((a,b)=>Date.parse(b.timestamp)-Date.parse(a.timestamp)),o=L[0];if(o&&Date.now()-Date.parse(o.timestamp)<108e5){t.temp=Math.round(o.temperature.value*1.8+32);document.querySelectorAll(`[data-now="${t.stn}"]`).forEach(e=>{e.hidden=false;e.querySelector('b').textContent=deg(t.temp)})}}catch(e){}}))}
+setInterval(cdown,1e3);setTimeout(temps,800);setInterval(temps,12e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden)temps()});
 function market(){const o=off();document.documentElement.classList.toggle('off',o);const e=$('mk0');e.hidden=!T.length||test;const B=T.filter(x=>x.pick&&x.live&&x.live.pick!=null),W=B.filter(x=>x.pick.now>=.7).length;e.innerHTML=`<i></i>${o?'Betting closed<span class="cd">Predictions release in <b></b></span>':`<span class="${B.length?'':'lv0'}">${B.length?`${W} of ${B.length} winning`:'Predictions are now live'}</span><span class="cd">Next picks in <b></b></span>`}`;cdown()}
 const chance=t=>t.rows.map(r=>r.now),
 bar=x=>`<div class="rbar"><i style="left:${Math.max(3,Math.min(97,x*100))}%"></i></div>`,
@@ -1861,8 +1873,10 @@ function hbets(t){const b=D.bets[t.city],e=$('hb');e.hidden=!b;if(b)e.innerHTML=
 {const say=p=>p.side==='YES'?'Yes':'No',two=x=>x>=.995?'99%+':x<.01?'<1%':Math.round(x*100)+'%',
 // what a $10 bet should earn on average if our chance is right
 gain=p=>p.now*(10+win(paid(p)))-10,done=t=>shut(t)||t.pick.now>=.97||t.pick.now<=.03,
-L=T.map((t,i)=>({t,i,p:t.pick})).filter(x=>x.p).map(x=>({...x,g:gain(x.p),x:done(x.t)})).sort((a,b)=>b.p.now-a.p.now);
+L=T.map((t,i)=>({t,i,p:t.pick})).filter(x=>x.p).map(x=>({...x,g:gain(x.p),x:done(x.t)}));
 BEST=off()?null:bestOf();
+// the purple best-price pick always goes first, then the rest by chance to win
+L.sort((a,b)=>(b.t===BEST)-(a.t===BEST)||b.p.now-a.p.now);
 const col=o=>off()?'#8b939d':pickTone(o.t),mood2=o=>o.x?o.p.now>=.5?'Looks like a win':'Looks like a loss':o.t.live?o.p.now>=.7?'Winning so far':o.p.now>=.5?'Could go either way':'Losing so far':'';
 window.pickCol=t=>col(L.find(o=>o.t===t));
 $('p3a').hidden=L.length<2;
@@ -1885,7 +1899,7 @@ const n=T.filter(t=>t.pick).length;{const n=T.filter(x=>x.pick).length;$('ph').t
 $('tb').innerHTML=$('popl').innerHTML;
 const SC=x=>x>=.7?0:x>=.5?1:2,SN=['Looking Good','Toss-Up','In Trouble'],SH=['#4fe08d','#ff8a35','#ff4b3a'],score3=(v,names=SN)=>{const n=[0,1,2].map(k=>v.filter(x=>x===k).length);return`<div class="sbar">${n.map((m,k)=>m?`<i style="--c:${SH[k]};--n:${m}"></i>`:'').join('')}</div><div class="sleg">${n.map((m,k)=>m?`<span style="--c:${SH[k]}"><b>${m}</b>${names[k]}${k===1&&m>1?'s':''}</span>`:'').join('')}</div>`};
 {const L=T.filter(x=>x.pick&&x.live&&x.live.pick!=null);if(L.length){$('sb').innerHTML=score3(L.map(x=>SC(x.live.pick)));$('ph').textContent=`${L.filter(x=>SC(x.live.pick)===0).length} of ${L.length} winning`;$('ph').nextElementSibling.textContent='Updates all day.';
- L.forEach(x=>{const e=$('tb').querySelector(`[data-i="${T.indexOf(x)}"]`),k=SC(x.live.pick);e.style.setProperty('--c',off()?'#8b939d':pickTone(x));e.querySelector('em').innerHTML=`${mood(x.live.pick)}<small>${Math.round(x.live.so_far)}° so far, ${Math.max(1,Math.min(99,Math.round(x.live.pick*100)))}%</small>`});[...$('tb').children].sort((a,b)=>{const g=e=>{const l=T[+e.dataset.i].live;return l&&l.pick!=null?l.pick:-1};return g(b)-g(a)}).forEach(e=>$('tb').append(e))}}
+ L.forEach(x=>{const e=$('tb').querySelector(`[data-i="${T.indexOf(x)}"]`),k=SC(x.live.pick);e.style.setProperty('--c',off()?'#8b939d':pickTone(x));e.querySelector('em').innerHTML=`${mood(x.live.pick)}<small>${Math.round(x.live.so_far)}° so far, ${Math.max(1,Math.min(99,Math.round(x.live.pick*100)))}%</small>`});[...$('tb').children].sort((a,b)=>{const B=off()?null:bestOf(),g=e=>{const t=T[+e.dataset.i],l=t.live;return t===B?9:l&&l.pick!=null?l.pick:-1};return g(b)-g(a)}).forEach(e=>$('tb').append(e))}}
 {const A=T.filter(x=>x.safe),R=D.safe,lst=(h,n,v)=>v.length?`<p class="lvl">${h}<small>${n}</small></p><div class="txs">${v.sort((a,b)=>a.safe.cost<b.safe.cost?1:-1).map(x=>{const f=x.safe,l=x.live&&x.live.safe,k=l==null?0:SC(l);return`<a class="tx" href="${esc(link(x))}" target="_blank" rel="noopener" style="--c:${SH[k]}"><u>${Math.round(hi(x))}°</u><div><strong>${esc(x.city)}</strong><span><b class="yn">${f.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(f.range)}</span></span></div><em>${l==null?`We say ${pct(f.side==='YES'?f.model:1-f.model)}`:mood(l)}<small>Wins ${cash(win(f.cost))} ↗</small></em></a>`}).join('')}</div>`:'';
 $('safe').hidden=!T.length;$('up').hidden=!D.news.length;$('news').innerHTML=D.news.slice(0,me?2:1).map((n,i)=>`<div class="nw"><time>${esc(n.at)} update</time><span><b>${esc(n.title)}.</b> ${esc(n.short)}.</span>${me?`<pre>${esc(n.post)}</pre><button data-n="${i}">Copy this post</button>`:''}</div>`).join('');$('news').onclick=e=>{const b=e.target.closest('button');if(b)navigator.clipboard.writeText(D.news[+b.dataset.n].post).then(()=>b.textContent='Copied',()=>b.textContent='Press and hold the text to copy')};const NOW=D.sure.map(s=>{const i=T.findIndex(x=>x.city===s.city);return`<a class="tx" href="${esc(link(T[i]))}" target="_blank" rel="noopener" style="--c:#4fe08d"><u>${Math.round(hi(T[i]))}°</u><div><strong>${esc(s.city)}</strong><span><b class="yn">${s.side==='YES'?'Yes':'No'}</b><span style="white-space:nowrap">${esc(s.range)}</span></span></div><em>${Math.min(99,Math.round(s.now*100))}% chance<small>Wins ${cash(win(s.cost))} ↗</small></em></a>`}).join('');
 $('sfn').textContent=A.length+D.sure.length||'';$('sfr').textContent=A.length||NOW?`Tap one to open it on Kalshi. They usually win but pay little, and one loss can erase many wins. Amounts are for a $10 bet.${R.n?` Record so far: ${R.wins} of ${R.n} right.`:''}`:'None right now. The sure ones cost too much to be worth it. This list updates all day.';
