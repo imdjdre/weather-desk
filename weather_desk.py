@@ -60,6 +60,7 @@ PAST = HERE / "past_nights.csv"    # finished nights: the forecast, Kalshi's 9 P
 RELEASE = HERE / "release_test.csv"  # past nights priced at several times of day, to find the best time to release
 TRACK = HERE / "track_log.csv"    # behind the scenes: our odds and the price of every range, every hour
 NEWS = HERE / "news.json"         # the 5:30 PM score and 8:30 PM picks announcements
+GUESS = HERE / "guess_log.csv"   # behind the scenes: our guess of the day's high, every hour, graded the next day
 HOURS = HERE / "hourly_log.csv"   # what each source said, hour by hour, and what really happened
 FIELDS = ["date", "city", "ticker", "range", "forecast", "spread", "model", "market", "pick", "cost", "result", "profit", "safe", "safe_cost", "raw", "practice", "practice_cost", "daily", "daily_cost", "guess"]
 
@@ -588,6 +589,7 @@ def remember(today, hours):
     return book
 
 
+GUESS_FIX = {}      # (city, local hour): (degrees our hourly guess runs low, how far off it usually is, graded days), filled by learn_guesses
 BETS = {}           # city: (degrees the hourly bettors run warm for our station, how much to listen, days, hours), filled by learn_bets
 
 
@@ -711,6 +713,13 @@ def live(rows, book, hours):
         rest, wobble = ahead[peak], min(rows[0]["spread"], 0.7 + 0.16 * (peak - now))
     else:
         rest, wobble = -999.0, 1.0
+    raw = max(so_far, rest)
+    # what the hidden hourly guesses have taught us: at this hour, in this city, how far off the guess tends to be
+    fix = GUESS_FIX.get((city, now))
+    if fix and ahead:
+        bias, miss, n = fix
+        rest += bias
+        wobble = max(0.6, (wobble * 5 + miss * n) / (5 + n))
 
     def at_most(x):                       # chance the day's high ends up at x or lower
         return below(x + 0.5, rest, wobble) * below(x + 0.5, so_far, 0.6)
@@ -730,7 +739,7 @@ def live(rows, book, hours):
     pick = next((i for i, r in enumerate(rows) if r["pick"]), None)
     sure = next((i for i, r in enumerate(rows) if r["safe"]), None)
     return dict(odds=[round(max(0.0, min(1.0, x)), 3) for x in odds], safe=None if sure is None else odds[sure] if rows[sure]["safe"] == "YES" else 1 - odds[sure],
-                hour=now, so_far=round(so_far, 1), high=round(max(so_far, rest), 1),
+                hour=now, so_far=round(so_far, 1), high=round(max(so_far, rest), 1), raw=round(raw, 1),
                 pick=None if pick is None else odds[pick] if rows[pick]["pick"] == "YES" else 1 - odds[pick])
 
 
@@ -772,6 +781,14 @@ def my_report(log, today, saved, brain, stats):
     if BETS:
         out += ["## Hourly bets", "", "| City | Days | Hours | They run warm by | How much we listen |", "|---|---|---|---|---|"]
         out += [f"| {c} | {d} | {n} | {g:+.1f}° | {w(x)} |" for c, (g, x, d, n) in BETS.items()] + [""]
+
+    if GUESS_FIX:
+        out += ["## Hidden hourly guesses", "", "Every hour we guess each city's high without showing it, then grade it once the day is over. "
+                "The fix is how much we now add at that hour.", "", "| City | Hours learned | Days graded | Usual miss | Average fix |", "|---|---|---|---|---|"]
+        by = {}
+        for (c, h), (bias, miss, n) in GUESS_FIX.items():
+            by.setdefault(c, []).append((bias, miss, n))
+        out += [f"| {c} | {len(v)} | {max(x[2] for x in v)} | {sum(x[1] for x in v) / len(v):.1f}° | {sum(x[0] for x in v) / len(v):+.1f}° |" for c, v in sorted(by.items())] + [""]
 
     def ahead(rows, i, kind):
         """How many of these bets were more likely than not to win at that hour."""
@@ -845,6 +862,54 @@ def history(rows, saved, trust, day_trust=None):
         out.append([None if x is None else round(t * x[0] + (1 - t) * (x[1] + x[2]) / 2)
                     for i, x in enumerate(cells) for t in [trust if i < 4 or day_trust is None else day_trust]])
     return out
+
+
+def log_guesses(today, book, hours):
+    """Save our hidden guess of each city's high for this hour. It never shows on the site; it's graded tomorrow."""
+    have = {}
+    if GUESS.exists():
+        with GUESS.open(newline="", encoding="utf-8") as fh:
+            have = {(r["date"], r["city"], r["hour"]): r for r in csv.DictReader(fh)}
+    for (city, day), rows in group(today).items():
+        now = live(rows, book, hours) if book else None
+        if now and now.get("raw") is not None and now["raw"] > -900:
+            have[(day, city, str(now["hour"]))] = dict(date=day, city=city, hour=now["hour"], guess=now["raw"], so_far=now["so_far"])
+    keep = sorted(have.values(), key=lambda r: (r["date"], r["city"], int(r["hour"])))
+    with GUESS.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=["date", "city", "hour", "guess", "so_far"])
+        w.writeheader()
+        w.writerows(keep)
+
+
+def learn_guesses():
+    """Grade every finished day's hourly guesses against the real high, and learn a fix for each city and hour.
+
+    The fix is pulled toward zero until there are enough days behind it, so one odd day can't swing it.
+    """
+    if not GUESS.exists() or not HOURS.exists():
+        return {}, {}
+    with HOURS.open(newline="", encoding="utf-8") as fh:
+        highs = {(r["date"], r["city"]): float(r["high"]) for r in csv.DictReader(fh) if r["source"] == "actual" and r.get("high")}
+    errs = {}
+    with GUESS.open(newline="", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            city = r["city"]
+            if city not in CITIES:
+                continue
+            local = (datetime.now(timezone.utc) + timedelta(hours=CITIES[city][2])).date().isoformat()
+            real = highs.get((r["date"], city))
+            if r["date"] >= local or real is None:      # only finished days
+                continue
+            errs.setdefault((city, int(r["hour"])), []).append((r["date"], real - float(r["guess"])))
+    fix, days = {}, {}
+    for (city, hour), e in errs.items():
+        n = len(e)
+        bias = sum(x for _, x in e) / (n + 5)
+        miss = math.sqrt(sum(x * x for _, x in e) / n)
+        fix[(city, hour)] = (round(max(-4.0, min(4.0, bias)), 2), round(miss, 2), n)
+        for d, x in e:
+            days.setdefault(city, {}).setdefault(d, []).append(abs(x))
+    return fix, days
 
 
 def lean(city, book):
@@ -1524,6 +1589,11 @@ def main():
         hours = hourly_all(today)
         book = hourly_bets(today, remember(today, hours), hours)
         BETS.update(learn_bets(book))
+        fix, graded = learn_guesses()
+        GUESS_FIX.clear()
+        GUESS_FIX.update(fix)
+        if "--site" in sys.argv:
+            log_guesses(today, book, hours)
         prices, saved = price_now(today), track(log, book)
         release(today, prices, brain)
         save_log(log)
@@ -1532,7 +1602,7 @@ def main():
         out.write_text(report(today, log, skipped, hours=hours, book=book, prices=prices, saved=saved, brain=brain,
                               news=announce(public(today), book, prices, brain)), encoding="utf-8")
         if "--site" in sys.argv:          # GitHub's save step commits whatever is staged
-            subprocess.run(["git", "add", *(x.name for x in (LOG, HOURS, NEWS, TRACK, PAST, RELEASE, HERE / "my_report.md") if x.exists())], cwd=HERE, check=False)
+            subprocess.run(["git", "add", *(x.name for x in (LOG, HOURS, GUESS, NEWS, TRACK, PAST, RELEASE, HERE / "my_report.md") if x.exists())], cwd=HERE, check=False)
         if "--site" in sys.argv:
             if day:
                 lines = [f"{c} | {rows[0]['forecast']} | {rows[0]['spread']} | " + (next((r["pick"] + " " + r["range"] for r in rows if r["pick"]), "no call"))
