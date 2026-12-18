@@ -1,0 +1,39 @@
+name: Live prices
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"      # backup in case a run doesn't start the next one
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: live-prices
+  cancel-in-progress: false
+
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Get the live branch ready
+        run: |
+          git config --global user.name "weather-desk"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir live-out && cd live-out
+          git init -q -b live
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git commit -q --allow-empty -m "Live prices"
+      - name: Check Kalshi prices every minute
+        run: python3 live_prices.py live-out
+      - name: Start the next run
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run live.yml --ref main || true
