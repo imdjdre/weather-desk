@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Friday, Dec 18 at 09:11 AM Eastern
+Updated Friday, Dec 18 at 09:37 AM Eastern
 
 ## Wins and losses
 
@@ -19,11 +19,11 @@ Past nights replayed at five times of day, betting our way at Kalshi's real pric
 
 | Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
 |---|---|---|---|---|
-| 11 AM the day before | 389 of 1092 | 568 of 1092 | 116 of 172 | -3.4% |
-| 3 PM the day before | 389 of 1092 | 585 of 1092 | 108 of 179 | -13.5% |
-| 9 PM the day before | 402 of 1112 | 620 of 1112 | 120 of 186 | -6.9% |
-| 8 AM that day | 430 of 1112 | 673 of 1112 | 93 of 147 | -8.6% |
-| 11 AM that day | 406 of 1092 | 690 of 1092 | 82 of 136 | -13.0% |
+| 11 AM the day before | 390 of 1093 | 569 of 1093 | 116 of 172 | -3.4% |
+| 3 PM the day before | 390 of 1093 | 586 of 1093 | 108 of 179 | -13.5% |
+| 9 PM the day before | 403 of 1113 | 621 of 1113 | 120 of 186 | -6.9% |
+| 8 AM that day | 431 of 1113 | 674 of 1113 | 93 of 147 | -8.6% |
+| 11 AM that day | 407 of 1093 | 691 of 1093 | 82 of 136 | -13.0% |
 
 It trusts its own odds 9% at night and 11% during the day. The rest goes to the bettors. It started at 50%.
 
@@ -31,9 +31,9 @@ It trusts its own odds 9% at night and 11% during the day. The rest goes to the 
 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
-| New York | 3 | 19 | -2.1° | 0% |
+| New York | 3 | 20 | -2.2° | 0% |
 | Chicago | 3 | 28 | -0.8° | 0% |
-| Miami | 3 | 30 | -0.6° | 0% |
+| Miami | 3 | 30 | -0.7° | 0% |
 | Los Angeles | 3 | 23 | -1.0° | 0% |
 
 ## Hour by hour
@@ -54,7 +54,7 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 5 AM | - | 19 of 20 |
 | 6 AM | - | 16 of 16 |
 | 7 AM | - | 14 of 14 |
-| 8 AM | - | 5 of 5 |
+| 8 AM | - | 6 of 6 |
 
 ## Best time to bet
 
