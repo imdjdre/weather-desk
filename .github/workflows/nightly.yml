@@ -13,7 +13,7 @@ permissions:
 jobs:
   forecast:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     concurrency:
       group: nightly
       cancel-in-progress: false
@@ -21,6 +21,12 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      # updates started by the timer wait for the next hour or half hour; pressing Run workflow starts right away
+      - name: Line up with the clock
+        if: github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]'
+        run: |
+          left=$(( 1800 - $(date +%s) % 1800 ))
+          if [ "$left" -le 720 ]; then sleep "$left"; fi
       - uses: actions/checkout@v7
         with:
           ref: main
@@ -37,8 +43,18 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+      # GitHub can take a few seconds to list the file it was just given. Publishing in the same second is what failed.
+      - name: Give GitHub a moment
+        run: sleep 15
       - name: Publish the page
         id: deploy
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - name: Wait before trying again
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+      - name: Publish the page again
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v5
 
   # Each update starts the next one. The wait comes from the "timer" environment
