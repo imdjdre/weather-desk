@@ -28,7 +28,8 @@ jobs:
           mkdir live-out && cd live-out
           git init -q -b live
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          git commit -q --allow-empty -m "Live prices"
+          curl -sf "https://raw.githubusercontent.com/${{ github.repository }}/live/live.json" -o live.json || true
+          git add -A && git commit -q --allow-empty -m "Live prices"
       - name: Check Kalshi prices every minute
         run: python3 live_prices.py live-out
       - name: Start the next run
