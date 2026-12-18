@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Friday, Dec 18 at 06:00 AM Eastern
+Updated Friday, Dec 18 at 06:30 AM Eastern
 
 ## Wins and losses
 
@@ -31,10 +31,10 @@ It trusts its own odds 9% at night and 14% during the day. The rest goes to the 
 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
-| New York | 3 | 16 | -1.4° | 0% |
-| Chicago | 3 | 25 | -0.7° | 0% |
-| Miami | 3 | 27 | -0.6° | 0% |
-| Los Angeles | 3 | 20 | -0.6° | 0% |
+| New York | 3 | 17 | -1.6° | 0% |
+| Chicago | 3 | 26 | -0.7° | 0% |
+| Miami | 3 | 28 | -0.7° | 0% |
+| Los Angeles | 3 | 20 | -0.7° | 0% |
 
 ## Hour by hour
 
