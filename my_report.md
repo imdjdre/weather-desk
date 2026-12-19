@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Saturday, Dec 19 at 08:31 AM Eastern
+Updated Saturday, Dec 19 at 09:01 AM Eastern
 
 ## Wins and losses
 
@@ -19,11 +19,11 @@ Past nights replayed at five times of day, betting our way at Kalshi's real pric
 
 | Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
 |---|---|---|---|---|
-| 11 AM the day before | 397 of 1106 | 575 of 1106 | 117 of 175 | -4.2% |
-| 3 PM the day before | 397 of 1106 | 593 of 1106 | 109 of 181 | -13.6% |
-| 9 PM the day before | 407 of 1126 | 627 of 1126 | 120 of 186 | -6.9% |
-| 8 AM that day | 434 of 1126 | 681 of 1126 | 94 of 148 | -8.2% |
-| 11 AM that day | 412 of 1106 | 699 of 1106 | 82 of 136 | -13.0% |
+| 11 AM the day before | 400 of 1110 | 578 of 1110 | 117 of 175 | -4.2% |
+| 3 PM the day before | 400 of 1110 | 597 of 1110 | 109 of 181 | -13.6% |
+| 9 PM the day before | 410 of 1130 | 631 of 1130 | 120 of 186 | -6.9% |
+| 8 AM that day | 437 of 1130 | 684 of 1130 | 94 of 148 | -8.2% |
+| 11 AM that day | 414 of 1110 | 703 of 1110 | 83 of 137 | -12.7% |
 
 It trusts its own odds 9% at night and 9% during the day. The rest goes to the bettors. It started at 50%.
 
@@ -31,9 +31,9 @@ It trusts its own odds 9% at night and 9% during the day. The rest goes to the b
 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
-| New York | 4 | 33 | -2.1° | 0% |
+| New York | 4 | 34 | -2.1° | 0% |
 | Chicago | 4 | 45 | -1.1° | 0% |
-| Miami | 4 | 46 | -0.2° | 0% |
+| Miami | 4 | 47 | -0.2° | 0% |
 | Los Angeles | 4 | 34 | -1.2° | 0% |
 
 ## Hidden hourly guesses
@@ -75,12 +75,13 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 11 PM (night before) | - | 19 of 20 |
 | 12 AM | - | 18 of 20 |
 | 1 AM | - | 17 of 20 |
-| 2 AM | - | 16 of 18 |
-| 3 AM | - | 15 of 16 |
-| 4 AM | - | 14 of 16 |
-| 5 AM | - | 11 of 14 |
+| 2 AM | - | 18 of 20 |
+| 3 AM | - | 19 of 20 |
+| 4 AM | - | 18 of 20 |
+| 5 AM | - | 14 of 17 |
 | 6 AM | - | 11 of 14 |
-| 7 AM | - | 1 of 1 |
+| 7 AM | - | 6 of 7 |
+| 8 AM | - | 1 of 1 |
 
 ## Best time to bet
 
@@ -89,7 +90,7 @@ What the same rule would have done at other times.
 | If we had bet at | Won | Lost | Per $1 contract |
 |---|---|---|---|
 | 9 PM the night before | 0 | 0 | +$0.00 |
-| 8 AM | 4 | 1 | +$0.38 |
+| 8 AM | 3 | 1 | +$0.17 |
 | 11 AM | 1 | 2 | -$0.92 |
 | 2 PM | 1 | 4 | -$1.31 |
 
