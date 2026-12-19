@@ -57,6 +57,25 @@ jobs:
         if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v5
 
+      # Cards for Discord: the night's picks, a free toss-up, and results once every pick is graded.
+      # Does nothing until the private links are saved in Settings > Secrets and variables > Actions.
+      # It can never stop the site from updating.
+      - name: Post to Discord
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          DISCORD_TEST: ${{ secrets.DISCORD_TEST }}
+          DISCORD_PICKS: ${{ secrets.DISCORD_PICKS }}
+          DISCORD_TOSSUP: ${{ secrets.DISCORD_TOSSUP }}
+          DISCORD_RESULTS: ${{ secrets.DISCORD_RESULTS }}
+        run: |
+          python3 discord_post.py || failed=1
+          if [ -f discord_state.json ]; then          # remember what was sent, even if a later card failed
+            git add discord_state.json
+            git diff --cached --quiet || { git commit -m "Posted to Discord"; git pull --rebase -X theirs origin main; git push; }
+          fi
+          exit ${failed:-0}
+
   # Each update starts the next one. The wait comes from the "timer" environment
   # (Settings > Environments > timer > Wait timer), so nothing runs while it waits.
   next:

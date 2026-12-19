@@ -3,3 +3,4 @@ report.html
 report_demo.html
 __pycache__/
 *.tmp
+discord_out/
