@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Friday, Dec 18 at 11:31 PM Eastern
+Updated Saturday, Dec 19 at 12:01 AM Eastern
 
 ## Wins and losses
 
@@ -36,15 +36,29 @@ It trusts its own odds 9% at night and 10% during the day. The rest goes to the 
 | Miami | 3 | 42 | -0.3° | 0% |
 | Los Angeles | 3 | 31 | -1.1° | 0% |
 
+## Hidden hourly guesses
+
+Every hour we guess each city's high without showing it, then grade it once the day is over. The fix is how much we now add at that hour.
+
+| City | Hours learned | Days graded | Usual miss | Average fix |
+|---|---|---|---|---|
+| Atlanta | 2 | 1 | 0.0° | +0.0° |
+| Boston | 1 | 1 | 0.0° | +0.0° |
+| Miami | 1 | 1 | 0.0° | +0.0° |
+| New York | 1 | 1 | 0.0° | +0.0° |
+| Philadelphia | 1 | 1 | 0.0° | +0.0° |
+| Washington DC | 1 | 1 | 0.0° | +0.0° |
+
 ## Hour by hour
 
 How many bets were ahead at each hour, in each city's own time. Nothing is final until the official high comes out.
 
 | Hour | Main bets ahead | Practice bets ahead |
 |---|---|---|
-| 8 PM (night before) | - | 16 of 16 |
-| 9 PM (night before) | - | 14 of 14 |
-| 10 PM (night before) | - | 6 of 6 |
+| 8 PM (night before) | - | 20 of 20 |
+| 9 PM (night before) | - | 16 of 16 |
+| 10 PM (night before) | - | 14 of 14 |
+| 11 PM (night before) | - | 6 of 6 |
 
 ## Best time to bet
 
