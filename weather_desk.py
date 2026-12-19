@@ -1037,6 +1037,15 @@ def all_days(log, current, book):
         bets, p = days.setdefault(date, []), next((r for r in rows if r["pick"]), None)
         if p:
             now = live(rows, book, {}) if book and not p["result"] and date != current else None
+            if now and date < current:        # the day is over: Kalshi's last price knows the official reading better than we do
+                try:
+                    m = get(f"{KALSHI}/markets/{p['ticker']}").get("market", {})
+                    bid, ask, last = price(m, "yes_bid"), price(m, "yes_ask"), price(m, "last_price")
+                    yes = (bid + ask) / 2 if bid is not None and ask is not None and 0 < ask - bid < 0.5 else last
+                    if yes is not None:
+                        now = dict(now, pick=min(0.995, max(0.005, yes if p["pick"] == "YES" else 1 - yes)))
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
             bets.append(dict(city=city, side=p["pick"], range=p["range"], cost=p["cost"], won=p["profit"] > 0 if p["result"] else None,
                              profit=p["profit"] if p["result"] else None, live=now and now["pick"]))
             got = {src: [None if x is None else round(x, 1) for x in book[date, city, src]["hours"]]
