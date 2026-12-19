@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Saturday, Dec 19 at 09:01 AM Eastern
+Updated Saturday, Dec 19 at 09:03 AM Eastern
 
 ## Wins and losses
 
@@ -8,7 +8,7 @@ Updated Saturday, Dec 19 at 09:01 AM Eastern
 |---|---|---|---|
 | Main bets (public) | 5 | 5 | -$0.66 |
 | Picks of the day (on the site) | 9 | 5 | +$0.11 |
-| Hidden practice bets | 32 | 12 | -$0.71 |
+| Hidden practice bets | 33 | 12 | -$0.49 |
 | Test replay of 57 old nights (not your record) | 0 | 2 | -$1.31 |
 
 Average miss: 1.84° before learning, 1.85° after. Corrections are on.
@@ -19,11 +19,11 @@ Past nights replayed at five times of day, betting our way at Kalshi's real pric
 
 | Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
 |---|---|---|---|---|
-| 11 AM the day before | 400 of 1110 | 578 of 1110 | 117 of 175 | -4.2% |
-| 3 PM the day before | 400 of 1110 | 597 of 1110 | 109 of 181 | -13.6% |
-| 9 PM the day before | 410 of 1130 | 631 of 1130 | 120 of 186 | -6.9% |
-| 8 AM that day | 437 of 1130 | 684 of 1130 | 94 of 148 | -8.2% |
-| 11 AM that day | 414 of 1110 | 703 of 1110 | 83 of 137 | -12.7% |
+| 11 AM the day before | 401 of 1112 | 580 of 1112 | 117 of 175 | -4.2% |
+| 3 PM the day before | 401 of 1112 | 599 of 1112 | 109 of 181 | -13.6% |
+| 9 PM the day before | 411 of 1132 | 633 of 1132 | 120 of 186 | -6.9% |
+| 8 AM that day | 437 of 1132 | 686 of 1132 | 94 of 148 | -8.2% |
+| 11 AM that day | 416 of 1112 | 705 of 1112 | 83 of 137 | -12.7% |
 
 It trusts its own odds 9% at night and 9% during the day. The rest goes to the bettors. It started at 50%.
 
@@ -122,7 +122,7 @@ What the same rule would have done at other times.
 | 12-18 | Seattle | No on 48° to 49° | 65¢ | waiting |
 | 12-18 | San Francisco | No on 58° or below | 72¢ | waiting |
 | 12-18 | San Antonio | No on 68° to 69° | 85¢ | **won** |
-| 12-18 | Phoenix | No on 73° to 74° | 76¢ | waiting |
+| 12-18 | Phoenix | No on 73° to 74° | 76¢ | **won** |
 | 12-18 | Philadelphia | No on 49° to 50° | 60¢ | **won** |
 | 12-18 | Oklahoma City | No on 52° to 53° | 70¢ | **won** |
 | 12-18 | New York | No on 44° to 45° | 85¢ | **won** |
