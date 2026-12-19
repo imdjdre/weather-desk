@@ -6,7 +6,7 @@ date,city,hour,guess,so_far
 2026-12-18,Dallas,16,60.0,60.0
 2026-12-18,Denver,15,50.0,50.0
 2026-12-18,Houston,17,63.0,63.0
-2026-12-18,Las Vegas,14,62.2,62.0
+2026-12-18,Las Vegas,14,62.0,62.0
 2026-12-18,Los Angeles,14,74.0,74.0
 2026-12-18,Miami,17,74.0,74.0
 2026-12-18,Minneapolis,16,28.0,28.0
@@ -16,6 +16,6 @@ date,city,hour,guess,so_far
 2026-12-18,Philadelphia,17,48.0,48.0
 2026-12-18,Phoenix,15,70.0,70.0
 2026-12-18,San Antonio,16,69.0,69.0
-2026-12-18,San Francisco,14,57.6,56.0
+2026-12-18,San Francisco,14,58.1,56.0
 2026-12-18,Seattle,14,49.0,49.0
 2026-12-18,Washington DC,17,52.0,52.0
