@@ -27,10 +27,10 @@ date,city,hour,guess,so_far
 2026-12-18,San Francisco,14,58.0,56.0
 2026-12-18,Seattle,14,49.0,49.0
 2026-12-18,Washington DC,17,52.0,52.0
-2026-12-19,Atlanta,1,46.7,38.0
+2026-12-19,Atlanta,1,46.9,38.0
 2026-12-19,Austin,1,65.1,41.0
 2026-12-19,Boston,1,39.8,35.0
-2026-12-19,Chicago,0,38.9,24.0
+2026-12-19,Chicago,0,39.2,24.0
 2026-12-19,Dallas,0,61.0,40.0
 2026-12-19,Houston,0,62.9,50.0
 2026-12-19,Houston,1,63.2,50.0
@@ -43,5 +43,6 @@ date,city,hour,guess,so_far
 2026-12-19,Oklahoma City,0,56.8,32.0
 2026-12-19,Philadelphia,1,41.5,38.0
 2026-12-19,San Antonio,0,64.6,51.0
+2026-12-19,San Antonio,1,65.0,51.0
 2026-12-19,Washington DC,0,43.4,41.0
 2026-12-19,Washington DC,1,43.8,41.0
