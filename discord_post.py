@@ -22,7 +22,8 @@ INVITE = "discord.gg/R3kMxfEZNG"
 NOTE = "Not financial advice. You can lose money. 18+"
 # background, light text, banner, banner middle, logo, name
 LOOK = dict(p=("#a974ff", "#c9a6ff", "#5b2bc4", "#7c3cf0", "purple", "Flawless Day"), g=("#3fe07f", "#92efae", "#12693a", "#1b9152", "green", "Good Day"),
-            w=("#c9d1d6", "#f3f6f7", "#3a4047", "#59616a", "white", "Half Right"), r=("#ff5a48", "#ff9a8c", "#8f1f16", "#c23526", "red", "Bad Day"))
+            w=("#c9d1d6", "#f3f6f7", "#3a4047", "#59616a", "white", "Half Right"), r=("#ff5a48", "#ff9a8c", "#8f1f16", "#c23526", "red", "Bad Day"),
+            t=("#4da3ff", "#9fcbff", "#174a9c", "#2566cc", "blue", "Toss-Up"))          # blue is only for the toss-up, so people know it isn't an official pick
 
 
 def kind(won, total):
@@ -57,6 +58,8 @@ def page(look, height, pill, title, sub, body, foot, pct_color="#92efae"):
     css = re.sub(r"file://@F", b64((ART / "font.woff2").read_bytes(), "font/woff2"), css).replace("@PAT", pattern()).replace("@HT", str(height))
     for key, value in (("@AC", accent), ("@HI", light), ("@D1", d1), ("@D2", d2), ("@HW", pct_color)):
         css = css.replace(key, value)
+    if look == "t":
+        css += "<style>.big{border-color:#4da3ff99;background:linear-gradient(165deg,#4da3ff30,#0f1114fa 70%)}.big i{background:#4da3ff}.m strong{color:#8fc4ff}</style>"
     return (f"<!doctype html>{css}<div class=pt></div><main><header>{logo(mark, 92)}HIGH CALLER<span>{pill}</span></header>"
             f"<h1>{title}</h1><h2>{sub}</h2>{body}<footer>{foot}</footer></main>")
 
@@ -101,7 +104,7 @@ def tossup_card(day, r):
     body = (f'<div class=big><b>{html.escape(r["city"])}</b><p class=s>We Lean <i>{side.title()}</i> On {words(r["range"])}</p><div class=row>'
             f'<div class=m><small>We Predict</small><strong>{float(r["guess"]):.1f}°</strong></div><div class=m><small>Our Chance</small><strong>{chance(r, side):.0%}</strong></div>'
             f'<div class=m><small>Price About</small><strong>{price * 100:.0f}¢</strong></div></div></div>')
-    return page("g", 760, "Free", "Toss-Up Of The Day", nice(day), body, f"<p>Close to 50/50, and not one of our official picks.<br>{NOTE}</p>"), 760
+    return page("t", 760, "Free", "Toss-Up Of The Day", nice(day), body, f"<p>Close to 50/50, and not one of our official picks.<br>{NOTE}</p>"), 760
 
 
 def results_card(day, picks, finals, book):
