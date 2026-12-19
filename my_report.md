@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Saturday, Dec 19 at 12:31 AM Eastern
+Updated Saturday, Dec 19 at 01:01 AM Eastern
 
 ## Wins and losses
 
@@ -43,10 +43,18 @@ Every hour we guess each city's high without showing it, then grade it once the 
 | City | Hours learned | Days graded | Usual miss | Average fix |
 |---|---|---|---|---|
 | Atlanta | 2 | 1 | 0.0° | +0.0° |
+| Austin | 2 | 1 | 0.0° | +0.0° |
 | Boston | 1 | 1 | 0.0° | +0.0° |
+| Chicago | 2 | 1 | 0.0° | +0.0° |
+| Dallas | 2 | 1 | 0.0° | +0.0° |
+| Houston | 1 | 1 | 0.0° | +0.0° |
 | Miami | 1 | 1 | 0.0° | +0.0° |
+| Minneapolis | 2 | 1 | 0.0° | +0.0° |
+| New Orleans | 2 | 1 | 0.0° | +0.0° |
 | New York | 1 | 1 | 0.0° | +0.0° |
+| Oklahoma City | 2 | 1 | 0.0° | +0.0° |
 | Philadelphia | 1 | 1 | 0.0° | +0.0° |
+| San Antonio | 1 | 1 | 0.0° | +0.0° |
 | Washington DC | 1 | 1 | 0.0° | +0.0° |
 
 ## Hour by hour
@@ -56,9 +64,10 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | Hour | Main bets ahead | Practice bets ahead |
 |---|---|---|
 | 8 PM (night before) | - | 20 of 20 |
-| 9 PM (night before) | - | 16 of 16 |
-| 10 PM (night before) | - | 14 of 14 |
-| 11 PM (night before) | - | 6 of 6 |
+| 9 PM (night before) | - | 20 of 20 |
+| 10 PM (night before) | - | 16 of 16 |
+| 11 PM (night before) | - | 14 of 14 |
+| 12 AM | - | 1 of 1 |
 
 ## Best time to bet
 
