@@ -29,8 +29,8 @@ date,city,hour,guess,so_far
 2026-12-18,Washington DC,17,52.0,52.0
 2026-12-19,Chicago,0,38.9,23.0
 2026-12-19,Houston,0,62.9,50.0
-2026-12-19,Minneapolis,0,42.8,23
-2026-12-19,New Orleans,0,55.5,50
+2026-12-19,Minneapolis,0,42.8,23.0
+2026-12-19,New Orleans,0,55.5,50.0
 2026-12-19,Oklahoma City,0,56.6,32.0
 2026-12-19,San Antonio,0,64.2,50.0
 2026-12-19,Washington DC,0,43.4,41.0
