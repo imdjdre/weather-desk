@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Friday, Dec 18 at 07:32 PM Eastern
+Updated Friday, Dec 18 at 08:02 PM Eastern
 
 ## Wins and losses
 
@@ -31,10 +31,10 @@ It trusts its own odds 9% at night and 10% during the day. The rest goes to the 
 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
-| New York | 3 | 26 | -2.0° | 0% |
+| New York | 3 | 27 | -2.0° | 0% |
 | Chicago | 3 | 37 | -0.8° | 0% |
-| Miami | 3 | 39 | -0.4° | 0% |
-| Los Angeles | 3 | 28 | -1.5° | 0% |
+| Miami | 3 | 40 | -0.4° | 0% |
+| Los Angeles | 3 | 29 | -1.4° | 0% |
 
 ## Hour by hour
 
@@ -42,28 +42,6 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 
 | Hour | Main bets ahead | Practice bets ahead |
 |---|---|---|
-| 8 PM (night before) | - | 20 of 20 |
-| 9 PM (night before) | - | 20 of 20 |
-| 10 PM (night before) | - | 20 of 20 |
-| 11 PM (night before) | - | 20 of 20 |
-| 12 AM | - | 19 of 20 |
-| 1 AM | - | 19 of 20 |
-| 2 AM | - | 19 of 20 |
-| 3 AM | - | 19 of 20 |
-| 4 AM | - | 19 of 20 |
-| 5 AM | - | 19 of 20 |
-| 6 AM | - | 19 of 20 |
-| 7 AM | - | 19 of 20 |
-| 8 AM | - | 18 of 20 |
-| 9 AM | - | 18 of 20 |
-| 10 AM | - | 17 of 20 |
-| 11 AM | - | 15 of 20 |
-| 12 PM | - | 14 of 20 |
-| 1 PM | - | 10 of 17 |
-| 2 PM | - | 11 of 17 |
-| 3 PM | - | 7 of 11 |
-| 4 PM | - | 4 of 5 |
-| 5 PM | - | 3 of 4 |
 
 ## Best time to bet
 
@@ -80,6 +58,26 @@ What the same rule would have done at other times.
 
 | Day | City | Bet | Paid | Result |
 |---|---|---|---|---|
+| 12-19 | Washington DC | No on 41° to 42° | 72¢ | waiting |
+| 12-19 | Seattle | No on 46° to 47° | 88¢ | waiting |
+| 12-19 | San Francisco | No on 59° or below | 69¢ | waiting |
+| 12-19 | San Antonio | No on 67° to 68° | 91¢ | waiting |
+| 12-19 | Phoenix | No on 76° to 77° | 90¢ | waiting |
+| 12-19 | Philadelphia | No on 40° to 41° | 61¢ | waiting |
+| 12-19 | Oklahoma City | No on 61° to 62° | 96¢ | waiting |
+| 12-19 | New York | No on 42° to 43° | 63¢ | waiting |
+| 12-19 | New Orleans | No on 57° to 58° | 84¢ | waiting |
+| 12-19 | Minneapolis | No on 46° or above | 68¢ | waiting |
+| 12-19 | Miami | No on 71° to 72° | 67¢ | waiting |
+| 12-19 | Los Angeles | No on 74° to 75° | 89¢ | waiting |
+| 12-19 | Las Vegas | No on 66° to 67° | 78¢ | waiting |
+| 12-19 | Houston | No on 64° to 65° | 64¢ | waiting |
+| 12-19 | Denver | No on 59° to 60° | 73¢ | waiting |
+| 12-19 | Dallas | No on 63° to 64° | 70¢ | waiting |
+| 12-19 | Chicago | No on 42° to 43° | 88¢ | waiting |
+| 12-19 | Boston | No on 42° to 43° | 73¢ | waiting |
+| 12-19 | Austin | No on 66° to 67° | 71¢ | waiting |
+| 12-19 | Atlanta | No on 51° to 52° | 96¢ | waiting |
 | 12-18 | Washington DC | No on 51° to 52° | 58¢ | waiting |
 | 12-18 | Seattle | No on 48° to 49° | 65¢ | waiting |
 | 12-18 | San Francisco | No on 58° or below | 72¢ | waiting |
@@ -120,13 +118,3 @@ What the same rule would have done at other times.
 | 12-17 | Boston | No on 44° to 45° | 82¢ | **won** |
 | 12-17 | Austin | No on 63° to 64° | 87¢ | **won** |
 | 12-17 | Atlanta | No on 49° or below | 84¢ | **won** |
-| 12-16 | Washington DC | No on 46° to 47° | 35¢ | lost |
-| 12-16 | Seattle | No on 46° to 47° | 49¢ | **won** |
-| 12-16 | San Antonio | No on 67° to 68° | 58¢ | lost |
-| 12-16 | New Orleans | No on 60° to 61° | 68¢ | **won** |
-| 12-16 | Miami | No on 69° to 70° | 50¢ | **won** |
-| 12-16 | Houston | No on 68° to 69° | 69¢ | **won** |
-| 12-16 | Denver | Yes on 38° or below | 19¢ | lost |
-| 12-16 | Dallas | No on 67° to 68° | 71¢ | lost |
-| 12-16 | Boston | No on 60° to 61° | 52¢ | lost |
-| 12-16 | Atlanta | No on 50° to 51° | 75¢ | **won** |
