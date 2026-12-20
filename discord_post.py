@@ -31,6 +31,22 @@ def kind(won, total):
     return "p" if won == total else "g" if won * 2 > total else "w" if won * 2 == total else "r"
 
 
+def market(ticker_or_event):
+    """The Kalshi page for a city's day, from a market ticker (KXHIGHNY-26DEC20-B44.5) or its event (KXHIGHNY-26DEC20)."""
+    parts = ticker_or_event.upper().split("-")
+    event = "-".join(parts[:2])
+    return f"https://kalshi.com/markets/{parts[0].lower()}/high/{event.lower()}"
+
+
+def pick_lines(picks):
+    """One line per pick for the message itself: what to buy, the Kalshi price and a tap-through link (<> keeps Discord from adding previews)."""
+    out = []
+    for r in picks:
+        side = r["daily"].title()
+        out.append(f"**{r['city']}**: {side} on {r['range']} · Price on Kalshi: **{float(r['daily_cost']) * 100:.0f}¢** · [Open on Kalshi](<{market(r['ticker'])}>)")
+    return out
+
+
 def words(text):
     return html.escape(re.sub(r"\b(to|or|above|below)\b", lambda m: m[1].title(), text))
 
@@ -196,6 +212,8 @@ def post_alert(url, a):
     word = "Yes" if a["side"] == "YES" else "No"
     # @everyone only reaches people who can see the channel, so in a Pro-only channel that means Pro members
     text = f"@everyone **Best price right now: {a['city']}**, {word} on {a['range']} at {a['cost'] * 100:.0f}¢. Over {top}¢, skip it."
+    if a.get("event"):
+        text += f" [Open on Kalshi](<{market(a['event'])}>)"
     return send(url, text, draw(markup), ping=True)
 
 
@@ -262,7 +280,8 @@ def plan(log, now):
         if not picks or d == today and now.hour >= 10:          # too late: the day has already started giving answers away
             continue
         picks.sort(key=lambda r: -(chance(r, r["daily"]) - float(r["daily_cost"])))
-        out.append((f"{d}-picks", "DISCORD_PICKS", f"**Picks for {d:%A}, {d:%b} {d.day}**", *picks_card(d, picks)))
+        text = "\n".join([f"**Picks for {d:%A}, {d:%b} {d.day}**", "", *pick_lines(picks), "", f"-# Prices from when the picks locked. They move, so check before you buy. {NOTE}"])
+        out.append((f"{d}-picks", "DISCORD_PICKS", text, *picks_card(d, picks)))
         flip = tossup(rows, {r["city"] for r in picks})
         if flip:
             out.append((f"{d}-tossup", "DISCORD_TOSSUP", f"**Free toss-up for {d:%A}, {d:%b} {d.day}**", *tossup_card(d, flip)))
