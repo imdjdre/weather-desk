@@ -69,6 +69,7 @@ date,city,hour,guess,so_far
 2026-12-19,Boston,13,42.0,42.0
 2026-12-19,Boston,15,42.0,42.0
 2026-12-19,Boston,16,42.0,42.0
+2026-12-19,Boston,18,42.0,42.0
 2026-12-19,Chicago,0,39.2,24.0
 2026-12-19,Chicago,2,40.2,24.0
 2026-12-19,Chicago,3,40.3,24.0
@@ -84,7 +85,7 @@ date,city,hour,guess,so_far
 2026-12-19,Chicago,14,40.2,37.0
 2026-12-19,Chicago,15,39.4,38.0
 2026-12-19,Chicago,16,38.9,38.0
-2026-12-19,Chicago,17,39,39
+2026-12-19,Chicago,17,39.0,39.0
 2026-12-19,Dallas,0,61.0,40.0
 2026-12-19,Dallas,1,61.0,40.0
 2026-12-19,Dallas,2,61.0,40.0
@@ -112,6 +113,7 @@ date,city,hour,guess,so_far
 2026-12-19,Denver,13,62.0,62.0
 2026-12-19,Denver,14,62.0,62.0
 2026-12-19,Denver,15,62.0,62.0
+2026-12-19,Denver,16,62.0,62.0
 2026-12-19,Houston,0,62.9,50.0
 2026-12-19,Houston,1,63.2,50.0
 2026-12-19,Houston,2,63.2,50.0
@@ -139,6 +141,7 @@ date,city,hour,guess,so_far
 2026-12-19,Las Vegas,12,64.2,61
 2026-12-19,Las Vegas,13,63.9,63.0
 2026-12-19,Las Vegas,14,64.9,64.0
+2026-12-19,Las Vegas,15,64.0,64.0
 2026-12-19,Los Angeles,0,75.9,60
 2026-12-19,Los Angeles,2,75.6,60.0
 2026-12-19,Los Angeles,3,75.2,60.0
@@ -151,6 +154,7 @@ date,city,hour,guess,so_far
 2026-12-19,Los Angeles,12,76,76
 2026-12-19,Los Angeles,13,76.0,76.0
 2026-12-19,Los Angeles,14,76.0,76.0
+2026-12-19,Los Angeles,16,76.0,76.0
 2026-12-19,Miami,1,71.0,71.0
 2026-12-19,Miami,3,71.0,71.0
 2026-12-19,Miami,4,71.0,71.0
@@ -163,6 +167,7 @@ date,city,hour,guess,so_far
 2026-12-19,Miami,13,71.0,71.0
 2026-12-19,Miami,14,71.0,71.0
 2026-12-19,Miami,16,71.0,71.0
+2026-12-19,Miami,18,71.0,71.0
 2026-12-19,Minneapolis,0,42.8,23.0
 2026-12-19,Minneapolis,1,42.6,24.0
 2026-12-19,Minneapolis,2,42.6,28.0
@@ -207,6 +212,7 @@ date,city,hour,guess,so_far
 2026-12-19,New York,14,40.0,40.0
 2026-12-19,New York,15,40.0,40.0
 2026-12-19,New York,16,40.0,40.0
+2026-12-19,New York,18,40.0,40.0
 2026-12-19,Oklahoma City,0,56.8,32.0
 2026-12-19,Oklahoma City,1,56.8,32.0
 2026-12-19,Oklahoma City,2,56.8,32.0
@@ -236,6 +242,7 @@ date,city,hour,guess,so_far
 2026-12-19,Philadelphia,14,41.0,41.0
 2026-12-19,Philadelphia,15,41.0,41.0
 2026-12-19,Philadelphia,16,41.0,41.0
+2026-12-19,Philadelphia,18,41.0,41.0
 2026-12-19,Phoenix,0,72.4,53.0
 2026-12-19,Phoenix,1,72.4,53.0
 2026-12-19,Phoenix,2,72.4,53.0
@@ -247,6 +254,7 @@ date,city,hour,guess,so_far
 2026-12-19,Phoenix,13,71.7,71
 2026-12-19,Phoenix,14,72.5,71.0
 2026-12-19,Phoenix,15,73.0,73.0
+2026-12-19,Phoenix,17,73.0,73.0
 2026-12-19,San Antonio,0,64.6,51.0
 2026-12-19,San Antonio,1,64.6,51.0
 2026-12-19,San Antonio,2,64.6,51.0
@@ -263,6 +271,7 @@ date,city,hour,guess,so_far
 2026-12-19,San Antonio,15,66.0,66.0
 2026-12-19,San Antonio,16,66.0,66.0
 2026-12-19,San Antonio,17,66.0,66.0
+2026-12-19,San Antonio,18,66.0,66.0
 2026-12-19,San Francisco,1,60.4,52.0
 2026-12-19,San Francisco,3,60.7,52.0
 2026-12-19,San Francisco,4,60.2,52.0
@@ -270,6 +279,7 @@ date,city,hour,guess,so_far
 2026-12-19,San Francisco,6,60.0,52.0
 2026-12-19,San Francisco,8,60.2,52.0
 2026-12-19,San Francisco,9,60.1,54.0
+2026-12-19,San Francisco,16,59,59
 2026-12-19,Seattle,0,45,45
 2026-12-19,Seattle,1,45.0,45.0
 2026-12-19,Seattle,2,45.0,45.0
@@ -284,6 +294,7 @@ date,city,hour,guess,so_far
 2026-12-19,Seattle,12,45.0,45.0
 2026-12-19,Seattle,13,45.0,45.0
 2026-12-19,Seattle,15,45.0,45.0
+2026-12-19,Seattle,16,45.0,45.0
 2026-12-19,Washington DC,0,43.4,41.0
 2026-12-19,Washington DC,1,43.8,41.0
 2026-12-19,Washington DC,2,43.8,41.0
@@ -298,3 +309,4 @@ date,city,hour,guess,so_far
 2026-12-19,Washington DC,14,43.0,43.0
 2026-12-19,Washington DC,15,43.0,43.0
 2026-12-19,Washington DC,16,43.0,43.0
+2026-12-19,Washington DC,18,43.0,43.0
