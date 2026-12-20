@@ -223,10 +223,11 @@ def slip_card(s):
     return base.replace("Payout includes your $10 and Kalshi fees. ", "")
 
 
-def post_slip(url, s, ping=False):
+def post_slip(url, s, ping=False, role=None):
     """A pick slipping or losing. Goes to the quiet "pick updates" channel, so by default it pings nobody."""
     word, side = ("losing", "under 50%") if s["now"] < 0.5 else ("slipping", "could go either way"), "Yes" if s["side"] == "YES" else "No"
-    return send(url, ("@everyone " if ping else "") + f"**{s['city']} is {word[0]}**: {side} on {s['range']} went from {s['was']:.0%} to {s['now']:.0%}, {word[1]}.", draw(slip_card(s)), ping=ping)
+    role = (role or "").strip() or None
+    return send(url, ("@everyone " if ping else f"<@&{role}> " if role else "") + f"**{s['city']} is {word[0]}**: {side} on {s['range']} went from {s['was']:.0%} to {s['now']:.0%}, {word[1]}.", draw(slip_card(s)), ping=ping, role=role)
 
 
 def post_alert(url, a, ping=True, edit=None):
@@ -255,9 +256,11 @@ def draw(markup):
         return None
 
 
-def send(url, text, image, ping=False, edit=None):
+def send(url, text, image, ping=False, edit=None, role=None):
     """Posts a message, or changes one already sent (edit = its id). Returns the message id."""
     note = {"content": text, "allowed_mentions": {"parse": ["everyone"] if ping else []}}
+    if role:                                               # ping only the people who took this role
+        note["allowed_mentions"]["roles"] = [role]
     if edit and image:
         note["attachments"] = []                           # swap the old picture for the new one
     if edit:

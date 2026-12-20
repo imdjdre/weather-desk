@@ -214,7 +214,7 @@ def main():
             cards = {k: v for k, v in cards.items() if k.split("|")[0] in today}
             for s in slipping(picks or [], got, seen) if got and updates() else []:
                 try:
-                    discord_post.post_slip(updates(), s)
+                    discord_post.post_slip(updates(), s, role=os.environ.get("DISCORD_UPDATES_ROLE"))   # members who opted in get a ping
                 except Exception as problem:
                     print(f"Couldn't post a slipping alert: {type(problem).__name__}", flush=True)
         no_prices = 0 if got else no_prices + 1
