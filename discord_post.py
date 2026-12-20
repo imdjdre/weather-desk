@@ -47,24 +47,6 @@ def pick_lines(picks):
     return out
 
 
-COLOR = dict(green=0x4fe08d, purple=0xa974ff, gray=0x8b939d, blue=0x4da3ff, orange=0xff8a35, red=0xff5a48)
-
-
-def caps(text):
-    return re.sub(r"\b(to|or|above|below)\b", lambda m: m[1].title(), text)
-
-
-def card(color, label, city, side, rng, odds, cost, link, note=None):
-    """One colored Discord card: the bar color says what kind it is, the title taps through to Kalshi."""
-    e = {"color": COLOR[color], "author": {"name": label}, "title": f"{city} · Bet {side.title()} {caps(rng)}",
-         "description": f"Chance To Win **{odds:.0%}** · Price On Kalshi **{cost * 100:.0f}¢**" + (f"\n**[Open On Kalshi →]({link})**" if link else "")}
-    if link:
-        e["url"] = link
-    if note:
-        e["footer"] = {"text": note}
-    return e
-
-
 def words(text):
     return html.escape(re.sub(r"\b(to|or|above|below)\b", lambda m: m[1].title(), text))
 
@@ -221,9 +203,7 @@ def slip_card(s):
 
 def post_slip(url, s):
     word, side = ("losing", "under 50%") if s["now"] < 0.5 else ("slipping", "could go either way"), "Yes" if s["side"] == "YES" else "No"
-    e = {"color": COLOR["red" if s["now"] < 0.5 else "orange"], "author": {"name": word[0].title()},
-         "title": f"{s['city']} · {side} {caps(s['range'])}", "description": f"Chance To Win went from **{s['was']:.0%}** to **{s['now']:.0%}**, {word[1]}."}
-    return send(url, f"@everyone **{s['city']} is {word[0]}**", None, ping=True, embeds=[e])
+    return send(url, f"@everyone **{s['city']} is {word[0]}**: {side} on {s['range']} went from {s['was']:.0%} to {s['now']:.0%}, {word[1]}.", draw(slip_card(s)), ping=True)
 
 
 def post_alert(url, a):
@@ -231,17 +211,15 @@ def post_alert(url, a):
     markup, top = alert_card(a)
     word = "Yes" if a["side"] == "YES" else "No"
     # @everyone only reaches people who can see the channel, so in a Pro-only channel that means Pro members
-    link = market(a["event"]) if a.get("event") else None
-    e = card("purple", "★ Best Price · Right Now", a["city"], a["side"], a["range"], a["now"], a["cost"], link, f"Prices can move any minute. Over {top}¢, skip it. {NOTE}")
-    return send(url, f"@everyone **★ Best Price: {a['city']}**", None, ping=True, embeds=[e])
+    text = f"@everyone **Best price right now: {a['city']}**, {word} on {a['range']} at {a['cost'] * 100:.0f}¢. Over {top}¢, skip it."
+    if a.get("event"):
+        text += f" [Open on Kalshi](<{market(a['event'])}>)"
+    return send(url, text, draw(markup), ping=True)
 
 
 def end_alert(url, a, ended):
-    seen = datetime.fromisoformat(a["since"]).astimezone(ZoneInfo("America/New_York"))
-    lasted = max(1, round((ended - seen).total_seconds() / 60))
-    e = card("gray", "Gone · No Longer Our Best Price", a["city"], a["side"], a["range"], a["now"], a["cost"], None,
-             f"Lasted {lasted} minute{'' if lasted == 1 else 's'}. Keep alerts on.")
-    send(url, f"**Gone: {a['city']}**", None, edit=a["message"], embeds=[e])
+    markup, _ = alert_card(a, ended)
+    send(url, f"**Gone: {a['city']}**. This is no longer our best price.", draw(markup), edit=a["message"])
 
 
 def draw(markup):
@@ -253,13 +231,11 @@ def draw(markup):
         return None
 
 
-def send(url, text, image, ping=False, edit=None, embeds=None):
+def send(url, text, image, ping=False, edit=None):
     """Posts a message, or changes one already sent (edit = its id). Returns the message id."""
     note = {"content": text, "allowed_mentions": {"parse": ["everyone"] if ping else []}}
-    if embeds is not None:
-        note["embeds"] = embeds
-    if edit:
-        note["attachments"] = []                           # drop the old picture
+    if edit and image:
+        note["attachments"] = []                           # swap the old picture for the new one
     if edit:
         url = f"{url}/messages/{edit}"
     else:
@@ -297,23 +273,18 @@ def plan(log, now):
     for d in (today - timedelta(days=n) for n in (3, 2, 1, 0)):          # a late grade still gets posted
         if d in graded:
             page_, height, (won, total, w, t) = results_card(d, *graded[d], book)
-            out.append((f"{d}-results", "DISCORD_RESULTS", f"**{d:%A}, {d:%b} {d.day}: FINAL** {won} of {total} right. Week so far: {w} of {t} ({w / t:.0%}).", page_, height, None))
+            out.append((f"{d}-results", "DISCORD_RESULTS", f"**{d:%A}, {d:%b} {d.day}: FINAL** {won} of {total} right. Week so far: {w} of {t} ({w / t:.0%}).", page_, height))
     for d in (today, today + timedelta(days=1)):
         rows = days.get(d, [])
         picks = [r for r in rows if r["daily"]]
         if not picks or d == today and now.hour >= 10:          # too late: the day has already started giving answers away
             continue
         picks.sort(key=lambda r: -(chance(r, r["daily"]) - float(r["daily_cost"])))
-        cards = [card("green", f"Pick {i + 1} Of {len(picks)}", r["city"], r["daily"], r["range"], chance(r, r["daily"]), float(r["daily_cost"]), market(r["ticker"]))
-                 for i, r in enumerate(picks)]
-        cards[-1]["footer"] = {"text": f"Prices from when the picks locked. They move, so check before you buy. {NOTE}"}
-        out.append((f"{d}-picks", "DISCORD_PICKS", f"**Tonight's Picks · {d:%A}, {d:%b} {d.day}**", None, 0, cards))
+        text = "\n".join([f"**Picks for {d:%A}, {d:%b} {d.day}**", "", *pick_lines(picks), "", f"-# Prices from when the picks locked. They move, so check before you buy. {NOTE}"])
+        out.append((f"{d}-picks", "DISCORD_PICKS", text, *picks_card(d, picks)))
         flip = tossup(rows, {r["city"] for r in picks})
         if flip:
-            side = "YES" if float(flip["model"]) >= 0.5 else "NO"
-            price = float(flip["market"]) if side == "YES" else 1 - float(flip["market"])
-            out.append((f"{d}-tossup", "DISCORD_TOSSUP", f"**Free Toss-Up · {d:%A}, {d:%b} {d.day}**", None, 0,
-                        [card("blue", "Free Toss-Up · Not An Official Pick", flip["city"], side, flip["range"], chance(flip, side), price, market(flip["ticker"]), NOTE)]))
+            out.append((f"{d}-tossup", "DISCORD_TOSSUP", f"**Free toss-up for {d:%A}, {d:%b} {d.day}**", *tossup_card(d, flip)))
     return out
 
 
@@ -331,17 +302,15 @@ def main():
         sent = []
     folder, failed = HERE / "discord_out", False
     folder.mkdir(exist_ok=True)
-    for key, channel, text, markup, height, cards in plan(log, now):
+    for key, channel, text, markup, height in plan(log, now):
         tag = ("test:" if testing else "") + key
         url = testing or os.environ.get(channel)
         if not dry and (tag in sent or not url):
             continue
         try:
-            image = picture(markup, height, folder / f"{key}.png") if markup else None
-            if dry and cards:
-                print(json.dumps(cards, indent=1))
+            image = picture(markup, height, folder / f"{key}.png")
             if not dry:
-                send(url, text, image, embeds=cards)
+                send(url, text, image)
                 sent = (sent + [tag])[-60:]
                 STATE.write_text(json.dumps(sent, indent=0))
             print("Drew" if dry else "Posted", key)
