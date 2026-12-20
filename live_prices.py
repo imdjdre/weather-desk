@@ -4,12 +4,13 @@
 Writes live.json to the "live" branch so the page can show prices as they move,
 instead of waiting for the half-hourly update. Runs for a few hours, then stops.
 """
-import json, subprocess, sys, time, urllib.request
+import json, os, subprocess, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import discord_post  # noqa: E402
 from weather_desk import CITIES  # noqa: E402
 
 API = "https://api.elections.kalshi.com/trade-api/v2"
@@ -17,7 +18,9 @@ SITE = "https://imdjdre.github.io/weather-desk/"
 ALERTS = "https://ntfy.sh/highcaller-best-x8k2v"   # phones subscribed to this topic get a push for each new best price
 FEE = 0.07
 EVERY = 60                       # seconds between price checks
-RUN_FOR = 5.6 * 3600             # stop before GitHub's 6 hour limit
+RUN_FOR = 3600                   # then the next run starts, so new code and new private links are picked up within the hour
+AGAIN = 0.03                     # the same bet only pings people twice in a day if it got this much cheaper
+STALE = 100 * 60                 # the site updates every half hour; past this, something is stuck
 
 
 def get(url):
@@ -62,9 +65,9 @@ def site_picks():
         page = urllib.request.urlopen(req, timeout=20).read().decode("utf-8")
         i = page.index("D={") + 2
         data, _ = json.JSONDecoder().raw_decode(page[i:])
-        return [t for t in data["today"] if t.get("pick") and t.get("event")]
+        return [t for t in data["today"] if t.get("pick") and t.get("event")], datetime.fromisoformat(data["made"])
     except Exception:
-        return None
+        return None, None
 
 
 def best_now(picks, got):
@@ -86,49 +89,98 @@ def best_now(picks, got):
             continue
         worth = now * (10 + 10 / (cost + FEE * cost * (1 - cost)) - 10) - 10
         if worth > top:
-            best, top = dict(city=t["city"], side=p["side"], range=p["range"], cost=round(cost, 2)), worth
+            best, top = dict(city=t["city"], side=p["side"], range=p["range"], cost=round(cost, 2), now=round(now, 3), event=t["event"].upper()), worth
     return best
 
 
-def alert(best):
-    word = "Yes" if best["side"] == "YES" else "No"
-    msg = f"{best['city']}: {word} on {best['range']} at {round(best['cost'] * 100)}c. Prices move, so it won't last long."
-    req = urllib.request.Request(ALERTS, data=msg.encode("utf-8"), method="POST",
-                                 headers={"Title": "New best price on High Caller", "Tags": "star", "Click": SITE})
+def push(title, msg):
+    """A notification to the owner's phone."""
+    req = urllib.request.Request(ALERTS, data=msg.encode("utf-8"), method="POST", headers={"Title": title, "Tags": "star", "Click": SITE})
     try:
         urllib.request.urlopen(req, timeout=15)
     except Exception:
         pass
 
 
+def channel():
+    return os.environ.get("DISCORD_TEST") or os.environ.get("DISCORD_ALERTS")
+
+
+def alert(spot, told):
+    """Tell people about a new best price, once per bet unless it gets clearly cheaper. Members hear it in Discord;
+    until that private link is saved, it goes to the owner's phone as before."""
+    key = f"{spot['event']}|{spot['side']}|{spot['range']}"
+    if key in told and spot["cost"] > told[key] - AGAIN + 1e-9:
+        return
+    told[key] = spot["cost"]
+    if channel():
+        for wait in (3, 10, 0):
+            try:
+                spot["message"] = discord_post.post_alert(channel(), spot)
+                return
+            except Exception as problem:              # never print the link: it is private
+                print(f"Couldn't post the alert: {type(problem).__name__}", flush=True)
+                time.sleep(wait)
+        push("High Caller: a Discord alert failed", "A best price came up but Discord didn't take it. Check the DISCORD_ALERTS link.")
+        return
+    word = "Yes" if spot["side"] == "YES" else "No"
+    push("New best price on High Caller", f"{spot['city']}: {word} on {spot['range']} at {round(spot['cost'] * 100)}c. Prices move, so it won't last long.")
+
+
+def finish(spot):
+    """Turn a past alert gray so nobody chases a price that has gone."""
+    if spot and spot.get("message") and channel():
+        try:
+            discord_post.end_alert(channel(), spot, datetime.now(timezone.utc).astimezone(discord_post.ZoneInfo("America/New_York")))
+        except Exception as problem:
+            print(f"Couldn't mark the alert gone: {type(problem).__name__}", flush=True)
+
+
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "live-out")
     out.mkdir(exist_ok=True)
     stop, last = time.time() + RUN_FOR, None
-    picks, picked_at, spot, last_spot = None, 0, None, None
+    picks, picked_at, spot, last_spot, made = None, 0, None, None, None
+    told, warned = {}, {}
     try:                                   # carry on from the last run so "spotted" times and alerts don't restart
-        spot = json.loads((out / "live.json").read_text()).get("best")
+        before = json.loads((out / "live.json").read_text())
+        spot, told, warned = before.get("best"), before.get("told") or {}, before.get("warned") or {}
     except Exception:
         pass
+    no_prices = 0
     while time.time() < stop:
         began = time.time()
         with ThreadPoolExecutor(4) as pool:
             got = {e: m for e, m in pool.map(one, events()) if m}
         if time.time() - picked_at > 300:
-            picks, picked_at = site_picks() or picks, time.time()
+            fresh, when = site_picks()
+            picks, made, picked_at = fresh if fresh is not None else picks, when or made, time.time()
+            today = {e for e in events()}
+            told = {k: v for k, v in told.items() if k.split("|")[0] in today}
+        no_prices = 0 if got else no_prices + 1
+        troubles = {"prices": no_prices >= 10, "site": bool(made) and (datetime.now(timezone.utc) - made).total_seconds() > STALE}
+        for name, bad in troubles.items():            # one message when it breaks, one when it's back
+            if bad and not warned.get(name):
+                push("High Caller needs a look", "Kalshi prices haven't come through for 10 minutes, so alerts are paused." if name == "prices"
+                     else "The site hasn't updated in over 90 minutes. Picks and results may be late.")
+            elif not bad and warned.get(name):
+                push("High Caller is back", "Prices are coming through again." if name == "prices" else "The site is updating again.")
+            warned[name] = bad
         if got and picks is not None:
             best = best_now(picks, got)
-            if not best:
+            same = spot and best and all(spot.get(k) == best[k] for k in ("city", "side", "range"))
+            if not same:
+                finish(spot)
                 spot = None
-            elif not spot or spot["city"] != best["city"]:
+            if best and not same:
                 spot = dict(best, since=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-                alert(best)
-            else:
-                spot.update(cost=best["cost"])
+                alert(spot, told)
+            elif best:
+                spot.update(cost=best["cost"], now=best["now"], event=best["event"])
         if got and (got != last or (spot or {}).get("city") != (last_spot or {}).get("city")):
             last_spot = dict(spot) if spot else None          # only save when a price moved, so browsers can reuse what they have
             last = got
-            (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "best": spot, "m": got}, separators=(",", ":")))
+            (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "best": spot, "told": told, "warned": warned, "m": got}, separators=(",", ":")))
             subprocess.run(["git", "-C", str(out), "add", "live.json"], check=True)
             subprocess.run(["git", "-C", str(out), "commit", "-q", "--amend", "--allow-empty", "-m", "Live prices"], check=True)
             subprocess.run(["git", "-C", str(out), "push", "-q", "-f", "origin", "HEAD:live"], check=False)

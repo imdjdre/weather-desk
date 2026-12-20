@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Posts High Caller's cards to Discord: the night's picks, one free toss-up, and the final results.
+"""Posts High Caller's cards to Discord: the night's picks, one free toss-up, the final results, and best-price alerts.
 
 Runs after weather_desk.py and reads weather_log.csv. Each card is sent once (see discord_state.json).
 Results wait until every pick of that day is graded.
 
 The private links come from GitHub secrets, never from this file:
   DISCORD_PICKS, DISCORD_TOSSUP, DISCORD_RESULTS   one link per channel
+  DISCORD_ALERTS                                   best-price alerts, sent by live_prices.py the minute one appears
   DISCORD_TEST                                     if set, everything goes here instead
 Try it without sending anything:  python3 discord_post.py --dry
 """
@@ -132,16 +133,89 @@ def results_card(day, picks, finals, book):
                 f"<b>Join: {INVITE}</b><p>Past results don't promise future wins. {NOTE}</p>", LOOK[kind(w, t)][1]), height, (won, total, w, t)
 
 
-def send(url, text, image):
+def alert_card(a, gone=None):
+    """The purple card. a: city, side, range, cost, now (our chance), since. gone: when it ended, for the gray version."""
+    seen = datetime.fromisoformat(a["since"]).astimezone(ZoneInfo("America/New_York"))
+    clock = lambda t: f"{t:%I:%M %p} ET".lstrip("0")
+    c, word = a["cost"], "Yes" if a["side"] == "YES" else "No"
+    pays = 10 / (c + 0.07 * c * (1 - c))
+    top = round(c * 100)                                   # the most worth paying: 2 cents more, but never past where our edge runs out
+    while top < round(c * 100) + 2 and (top + 1) / 100 + 0.07 * (top + 1) / 100 * (1 - (top + 1) / 100) < a["now"]:
+        top += 1
+    ac, hi = ("#8b939d", "#c3cbd1") if gone else ("#a974ff", "#c9a6ff")
+    mark = logo("gray" if gone else "purple", 92)
+    font = b64((ART / "font.woff2").read_bytes(), "font/woff2")
+    if gone:
+        lasted = max(1, round((gone - seen).total_seconds() / 60))
+        warn = f"<b>This One Is Gone</b><span>Lasted {lasted} minute{'' if lasted == 1 else 's'}. Keep alerts on.</span>"
+    else:
+        warn = f"<b>This Won't Last</b><span>Prices can move any minute. Over {top}¢, skip it.</span>"
+    right = f"Ended <em>{clock(gone)}</em>" if gone else f"{seen:%A, %b} {seen.day}"
+    return f"""<!doctype html><meta charset=utf8><style>@font-face{{font-family:A;src:url({font});font-weight:100 900;font-stretch:62% 125%}}
+*{{box-sizing:border-box;margin:0}}body{{width:1080px;height:940px;background:#07080a;color:#f3f6f7;font:500 26px A;position:relative;overflow:hidden;padding:52px 48px;font-variant-numeric:tabular-nums}}
+body:before{{content:"";position:absolute;inset:0;background:radial-gradient(950px 850px at 12% 5%,{ac}66,#0000),radial-gradient(900px 900px at 100% 75%,{ac}4d,#0000)}}
+.pt{{position:absolute;inset:0;background:url(data:image/svg+xml;base64,{pattern()});opacity:.05}}
+main{{position:relative;height:100%;display:flex;flex-direction:column}}header{{display:flex;align-items:center;gap:14px;font:800 38px A;font-stretch:118%}}
+header span{{margin-left:auto;font:600 24px A;background:#ffffff14;border:1px solid #ffffff22;border-radius:99px;padding:10px 22px}}
+.card{{margin-top:34px;border:3px solid {ac};border-radius:40px;background:linear-gradient(180deg,{ac}33,#0f1114f2 65%);padding:38px 40px 40px}}
+.rib{{display:inline-block;background:{ac};color:#0d0618;font:750 28px A;border-radius:99px;padding:9px 24px}}
+h1{{font:750 66px/1.05 A;letter-spacing:-.025em;margin-top:26px}}.say{{font:700 50px/1.2 A;letter-spacing:-.02em;margin-top:12px}}.say i{{font-style:normal;background:{ac};color:#0d0618;border-radius:14px;padding:0 18px}}
+.g{{display:flex;gap:16px;margin-top:32px}}.s{{flex:1;background:#ffffff12;border-radius:26px;padding:20px 8px;text-align:center}}.s small{{display:block;font:500 25px A;color:#cfd5da}}.s b{{font:750 62px/1.15 A;letter-spacing:-.03em;color:{hi}}}
+.w{{margin-top:28px;display:flex;align-items:center;gap:24px;background:{ac}2e;border-radius:26px;padding:22px 30px}}.w b{{font:750 36px A;white-space:nowrap}}.w span{{font:500 25px/1.3 A;color:#e4e0ee}}
+.t{{margin-top:26px;display:flex;justify-content:space-between;font:600 28px A;color:#dfe3e7}}.t em{{font-style:normal;color:{hi}}}
+footer{{margin-top:auto;color:#b4bcc3;font:500 22px A;text-align:center}}</style><div class=pt></div><main><header>{mark}HIGH CALLER<span>Pro</span></header>
+<div class=card><span class=rib>★ Best Price {"Gone" if gone else "Right Now"}</span><h1>{html.escape(a["city"])}</h1><p class=say>We Say <i>{word}</i> On {words(a["range"])}</p>
+<div class=g><div class=s><small>Price {"Was" if gone else "Now"}</small><b>{c * 100:.0f}¢</b></div><div class=s><small>Our Chance</small><b>{a["now"]:.0%}</b></div><div class=s><small>$10 Pays If It Wins</small><b>${pays:.2f}</b></div></div>
+<div class=w>{warn}</div><p class=t><span>First Seen <em>{clock(seen)}</em></span><span>{right}</span></p></div>
+<footer>Payout includes your $10 and Kalshi fees. {NOTE}</footer></main>""", top
+
+
+def post_alert(url, a):
+    """Send a new best price straight away. Returns the message's id so it can be marked gone later."""
+    markup, top = alert_card(a)
+    word = "Yes" if a["side"] == "YES" else "No"
+    # @everyone only reaches people who can see the channel, so in a Pro-only channel that means Pro members
+    text = f"@everyone **Best price right now: {a['city']}**, {word} on {a['range']} at {a['cost'] * 100:.0f}¢. Over {top}¢, skip it."
+    return send(url, text, draw(markup), ping=True)
+
+
+def end_alert(url, a, ended):
+    markup, _ = alert_card(a, ended)
+    send(url, f"**Gone: {a['city']}**. This is no longer our best price.", draw(markup), edit=a["message"])
+
+
+def draw(markup):
+    """The card, or nothing if it can't be drawn: an alert without a picture beats no alert."""
+    try:
+        return picture(markup, 940, Path(tempfile.gettempdir()) / f"alert-{uuid.uuid4().hex}.png")
+    except Exception as problem:
+        print(f"Couldn't draw the alert: {type(problem).__name__}")
+        return None
+
+
+def send(url, text, image, ping=False, edit=None):
+    """Posts a message, or changes one already sent (edit = its id). Returns the message id."""
+    note = {"content": text, "allowed_mentions": {"parse": ["everyone"] if ping else []}}
+    if edit and image:
+        note["attachments"] = []                           # swap the old picture for the new one
+    if edit:
+        url = f"{url}/messages/{edit}"
+    else:
+        url += "?wait=true"
     edge = uuid.uuid4().hex
-    body = (f'--{edge}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n'.encode()
-            + json.dumps({"content": text, "allowed_mentions": {"parse": []}}).encode()
-            + f'\r\n--{edge}\r\nContent-Disposition: form-data; name="files[0]"; filename="high-caller.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
-            + Path(image).read_bytes() + f"\r\n--{edge}--\r\n".encode())
-    req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": f"multipart/form-data; boundary={edge}", "User-Agent": "HighCaller/1.0"})
+    body = f'--{edge}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n'.encode() + json.dumps(note).encode()
+    if image:
+        body += (f'\r\n--{edge}\r\nContent-Disposition: form-data; name="files[0]"; filename="high-caller.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
+                 + Path(image).read_bytes())
+    body += f"\r\n--{edge}--\r\n".encode()
+    req = urllib.request.Request(url, data=body, method="PATCH" if edit else "POST", headers={"Content-Type": f"multipart/form-data; boundary={edge}", "User-Agent": "HighCaller/1.0"})
     with urllib.request.urlopen(req, timeout=30) as reply:
         if reply.status not in (200, 204):
             raise RuntimeError(f"Discord answered {reply.status}")
+        try:
+            return json.load(reply).get("id")
+        except ValueError:
+            return None
 
 
 def plan(log, now):
@@ -158,7 +232,7 @@ def plan(log, now):
                 r["won"] = r["daily"].lower() == r["result"]
             book[d], graded[d] = (sum(r["won"] for r in picks), len(picks)), (picks, finals)
     out, today = [], now.date()
-    for d in (today - timedelta(days=1), today):
+    for d in (today - timedelta(days=n) for n in (3, 2, 1, 0)):          # a late grade still gets posted
         if d in graded:
             page_, height, (won, total, w, t) = results_card(d, *graded[d], book)
             out.append((f"{d}-results", "DISCORD_RESULTS", f"**{d:%A}, {d:%b} {d.day}: FINAL** {won} of {total} right. Week so far: {w} of {t} ({w / t:.0%}).", page_, height))
@@ -204,6 +278,9 @@ def main():
         except Exception as problem:                # never print the link: it is private
             failed = True
             print(f"Couldn't post {key}: {type(problem).__name__}")
+    if failed and not dry:
+        import live_prices
+        live_prices.push("High Caller: a Discord post failed", "A card didn't post. It tries again at the next update, in about 30 minutes.")
     sys.exit(failed)
 
 

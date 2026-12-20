@@ -31,7 +31,10 @@ jobs:
           curl -sf "https://raw.githubusercontent.com/${{ github.repository }}/live/live.json" -o live.json || true
           git add -A && git commit -q --allow-empty -m "Live prices"
       - name: Check Kalshi prices every minute
-        run: python3 live_prices.py live-out
+        env:                          # saved in Settings > Secrets and variables > Actions
+          DISCORD_TEST: ${{ secrets.DISCORD_TEST }}
+          DISCORD_ALERTS: ${{ secrets.DISCORD_ALERTS }}
+        run: python3 -u live_prices.py live-out
       - name: Start the next run
         if: ${{ !cancelled() }}
         env:
