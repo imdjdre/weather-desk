@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Sunday, Dec 20 at 05:01 PM Eastern
+Updated Sunday, Dec 20 at 05:31 PM Eastern
 
 ## Wins and losses
 
@@ -87,8 +87,8 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 11 AM | - | 14 of 19 |
 | 12 PM | - | 14 of 19 |
 | 1 PM | - | 8 of 10 |
-| 2 PM | - | 0 of 2 |
-| 3 PM | - | 0 of 2 |
+| 2 PM | - | 1 of 3 |
+| 3 PM | - | 1 of 3 |
 
 ## Best time to bet
 
