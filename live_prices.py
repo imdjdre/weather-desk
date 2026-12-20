@@ -106,17 +106,23 @@ def channel():
     return os.environ.get("DISCORD_TEST") or os.environ.get("DISCORD_ALERTS")
 
 
-def alert(spot, told):
+def alert(spot, told, cards):
     """Tell people about a new best price, once per bet unless it gets clearly cheaper. Members hear it in Discord;
-    until that private link is saved, it goes to the owner's phone as before."""
+    until that private link is saved, it goes to the owner's phone as before.
+    cards: the Discord message of each bet, so one that went gray turns purple again if the bet is back on top, like on the site."""
     key = f"{spot['event']}|{spot['side']}|{spot['range']}"
     if key in told and spot["cost"] > told[key] - AGAIN + 1e-9:
+        if channel():
+            try:                                       # nobody gets pinged twice for the same bet
+                spot["message"] = cards[key] = discord_post.post_alert(channel(), spot, ping=False, edit=cards.get(key))
+            except Exception as problem:
+                print(f"Couldn't bring the alert back: {type(problem).__name__}", flush=True)
         return
     told[key] = spot["cost"]
     if channel():
         for wait in (3, 10, 0):
             try:
-                spot["message"] = discord_post.post_alert(channel(), spot)
+                spot["message"] = cards[key] = discord_post.post_alert(channel(), spot)
                 return
             except Exception as problem:              # never print the link: it is private
                 print(f"Couldn't post the alert: {type(problem).__name__}", flush=True)
@@ -166,11 +172,13 @@ def main():
     out.mkdir(exist_ok=True)
     stop, last = time.time() + RUN_FOR, None
     picks, picked_at, spot, last_spot, made = None, 0, None, None, None
-    told, warned, seen = {}, {}, {}
+    told, warned, seen, cards, last_cards = {}, {}, {}, {}, {}
     try:                                   # carry on from the last run so "spotted" times and alerts don't restart
         before = json.loads((out / "live.json").read_text())
         spot, told, warned = before.get("best"), before.get("told") or {}, before.get("warned") or {}
-        seen = before.get("seen") or {}
+        seen, cards = before.get("seen") or {}, before.get("cards") or {}
+        if spot and channel() and not spot.get("message"):      # the site shows this one but Discord doesn't: catch up once
+            alert(spot, told, cards)
     except Exception:
         pass
     no_prices = 0
@@ -184,6 +192,7 @@ def main():
             today = {e for e in events()}
             told = {k: v for k, v in told.items() if k.split("|")[0] in today}
             seen = {k: v for k, v in seen.items() if k.split("|")[0] in today}
+            cards = {k: v for k, v in cards.items() if k.split("|")[0] in today}
             for s in slipping(picks or [], got, seen) if got and channel() else []:
                 try:
                     discord_post.post_slip(channel(), s)
@@ -206,13 +215,13 @@ def main():
                 spot = None
             if best and not same:
                 spot = dict(best, since=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-                alert(spot, told)
+                alert(spot, told, cards)
             elif best:
                 spot.update(cost=best["cost"], now=best["now"], event=best["event"])
-        if got and (got != last or (spot or {}).get("city") != (last_spot or {}).get("city")):
+        if got and (got != last or (spot or {}).get("city") != (last_spot or {}).get("city") or cards != last_cards):
             last_spot = dict(spot) if spot else None          # only save when a price moved, so browsers can reuse what they have
-            last = got
-            (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "best": spot, "told": told, "warned": warned, "seen": seen, "m": got}, separators=(",", ":")))
+            last, last_cards = got, dict(cards)
+            (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "best": spot, "told": told, "warned": warned, "seen": seen, "cards": cards, "m": got}, separators=(",", ":")))
             subprocess.run(["git", "-C", str(out), "add", "live.json"], check=True)
             subprocess.run(["git", "-C", str(out), "commit", "-q", "--amend", "--allow-empty", "-m", "Live prices"], check=True)
             subprocess.run(["git", "-C", str(out), "push", "-q", "-f", "origin", "HEAD:live"], check=False)

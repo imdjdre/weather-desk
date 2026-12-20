@@ -38,12 +38,28 @@ def market(ticker_or_event):
     return f"https://kalshi.com/markets/{parts[0].lower()}/high/{event.lower()}"
 
 
+def buy_up_to(chance_):
+    """The highest price, in cents, still worth paying after Kalshi's fee. Same rule as "Wait for 80¢ or less" on the site."""
+    return next((k for k in range(98, 0, -1) if k / 100 + 0.07 * k / 100 * (1 - k / 100) < chance_), 0)
+
+
+def deal(r):
+    """A pick's price, the most we'd pay (both in cents), and whether we'd buy at that price."""
+    price, top = round(float(r["daily_cost"]) * 100), buy_up_to(chance(r, r["daily"]))
+    return price, top, price <= top
+
+
 def pick_lines(picks):
-    """One line per pick for the message itself: what to buy, the Kalshi price and a tap-through link (<> keeps Discord from adding previews)."""
-    out = []
+    """The picks as text, split into the ones we'd buy at this price and the ones we wouldn't (<> keeps Discord from adding previews)."""
+    groups = {True: ["**✅ WE WOULD BUY AT THIS PRICE**"], False: ["**⏳ WE WOULDN'T BUY YET, IT COSTS TOO MUCH**"]}
     for r in picks:
-        side = r["daily"].title()
-        out.append(f"**{r['city']}**: {side} on {r['range']} · Price on Kalshi: **{float(r['daily_cost']) * 100:.0f}¢** · [Open on Kalshi](<{market(r['ticker'])}>)")
+        price, top, buy = deal(r)
+        limit = f"Buy at **{top}¢ or less**" if buy else f"Wait for **{top}¢ or less**"
+        groups[buy].append(f"**{r['city']}**: {r['daily'].title()} on {r['range']} · Price: **{price}¢** (${price / 100:.2f}) · {limit} · [Open on Kalshi](<{market(r['ticker'])}>)")
+    out = []
+    for lines in groups.values():
+        if len(lines) > 1:
+            out += ([""] if out else []) + lines
     return out
 
 
@@ -102,11 +118,17 @@ def nice(day):
 
 
 def picks_card(day, picks):
-    rows = "".join(f'<div class=q><div><b>{html.escape(r["city"])}</b><p>We Say <i>{r["daily"].title()}</i> On {words(r["range"])}</p></div>'
+    def limit(r):
+        _, top, buy = deal(r)
+        return f'<em class={"yes" if buy else "wait"}>{"Buy At" if buy else "Wait For"} {top}¢ Or Less</em>'
+    rows = "".join(f'<div class="q{"" if deal(r)[2] else " hold"}"><div><b>{html.escape(r["city"])}</b><p>We Say <i>{r["daily"].title()}</i> On {words(r["range"])}</p>{limit(r)}</div>'
                    f'<div class=m><small>We Predict</small><strong>{float(r["guess"]):.1f}°</strong></div><div class=m><small>Our Chance</small><strong>{chance(r, r["daily"]):.0%}</strong></div>'
-                   f'<div class=m><small>Price</small><strong>{float(r["daily_cost"]) * 100:.0f}¢</strong></div></div>' for r in picks)
-    height = 440 + 142 * len(picks)
-    return page("g", height, "Members", "Picks Of The Day", nice(day), rows, f"<p>Odds and prices from when the picks locked.<br>{NOTE}</p>"), height
+                   f'<div class="m cost"><small>Price</small><strong>{float(r["daily_cost"]) * 100:.0f}¢</strong></div></div>' for r in picks)
+    rows += ("<style>.q{height:176px}.q em{display:inline-block;font:700 25px A;font-style:normal;border-radius:99px;padding:6px 18px;margin-top:10px}.q .yes{background:#3fe07f;color:#06130b}"
+             ".q .wait{background:#ffb84d;color:#1c1000}.q.hold{border-color:#ffb84d99;background:linear-gradient(165deg,#ffb84d26,#0f1114fa 75%)}.q.hold .cost strong{color:#ffc670}</style>")
+    height = 480 + 190 * len(picks)
+    return page("g", height, "Members", "Picks Of The Day", nice(day), rows,
+                f"<p>¢ means cents. 76¢ is $0.76 for one contract, and it pays $1 if it wins.<br>Odds and prices from when the picks locked. {NOTE}</p>"), height
 
 
 def tossup(rows, picked):
@@ -206,15 +228,16 @@ def post_slip(url, s):
     return send(url, f"@everyone **{s['city']} is {word[0]}**: {side} on {s['range']} went from {s['was']:.0%} to {s['now']:.0%}, {word[1]}.", draw(slip_card(s)), ping=True)
 
 
-def post_alert(url, a):
-    """Send a new best price straight away. Returns the message's id so it can be marked gone later."""
+def post_alert(url, a, ping=True, edit=None):
+    """Send a new best price straight away. Returns the message's id so it can be marked gone later.
+    edit: the id of a card that went gray, to turn it purple again when the same bet is back on top."""
     markup, top = alert_card(a)
     word = "Yes" if a["side"] == "YES" else "No"
     # @everyone only reaches people who can see the channel, so in a Pro-only channel that means Pro members
-    text = f"@everyone **Best price right now: {a['city']}**, {word} on {a['range']} at {a['cost'] * 100:.0f}¢. Over {top}¢, skip it."
+    text = ("@everyone " if ping else "") + f"**Best price right now: {a['city']}**, {word} on {a['range']} at {a['cost'] * 100:.0f}¢. Over {top}¢, skip it."
     if a.get("event"):
         text += f" [Open on Kalshi](<{market(a['event'])}>)"
-    return send(url, text, draw(markup), ping=True)
+    return send(url, text, draw(markup), ping=ping, edit=edit) or edit
 
 
 def end_alert(url, a, ended):
@@ -280,7 +303,7 @@ def plan(log, now):
         if not picks or d == today and now.hour >= 10:          # too late: the day has already started giving answers away
             continue
         picks.sort(key=lambda r: -(chance(r, r["daily"]) - float(r["daily_cost"])))
-        text = "\n".join([f"**Picks for {d:%A}, {d:%b} {d.day}**", "", *pick_lines(picks), "", f"-# Prices from when the picks locked. They move, so check before you buy. {NOTE}"])
+        text = "\n".join([f"**Picks for {d:%A}, {d:%b} {d.day}**", "", *pick_lines(picks), "", f"-# ¢ means cents: 76¢ is $0.76 for one contract, and it pays $1 if it wins. Prices are from when the picks locked and they move, so check before you buy. {NOTE}"])
         out.append((f"{d}-picks", "DISCORD_PICKS", text, *picks_card(d, picks)))
         flip = tossup(rows, {r["city"] for r in picks})
         if flip:
