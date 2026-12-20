@@ -82,7 +82,7 @@ date,city,hour,guess,so_far
 2026-12-19,Chicago,13,39.8,37.0
 2026-12-19,Chicago,14,40.2,37.0
 2026-12-19,Chicago,15,39.4,38.0
-2026-12-19,Chicago,16,38.4,38.0
+2026-12-19,Chicago,16,38.9,38.0
 2026-12-19,Dallas,0,61.0,40.0
 2026-12-19,Dallas,1,61.0,40.0
 2026-12-19,Dallas,2,61.0,40.0
@@ -109,6 +109,7 @@ date,city,hour,guess,so_far
 2026-12-19,Denver,11,62.3,62
 2026-12-19,Denver,13,62.0,62.0
 2026-12-19,Denver,14,62.0,62.0
+2026-12-19,Denver,15,62.0,62.0
 2026-12-19,Houston,0,62.9,50.0
 2026-12-19,Houston,1,63.2,50.0
 2026-12-19,Houston,2,63.2,50.0
@@ -134,6 +135,7 @@ date,city,hour,guess,so_far
 2026-12-19,Las Vegas,11,64.1,60.0
 2026-12-19,Las Vegas,12,64.2,61
 2026-12-19,Las Vegas,13,63.9,63.0
+2026-12-19,Las Vegas,14,64.9,64
 2026-12-19,Los Angeles,0,75.9,60
 2026-12-19,Los Angeles,2,75.6,60.0
 2026-12-19,Los Angeles,3,75.2,60.0
@@ -216,6 +218,7 @@ date,city,hour,guess,so_far
 2026-12-19,Oklahoma City,14,58.0,58.0
 2026-12-19,Oklahoma City,15,58.0,58.0
 2026-12-19,Oklahoma City,16,58.0,58.0
+2026-12-19,Oklahoma City,17,58.0,58.0
 2026-12-19,Philadelphia,1,41.5,38.0
 2026-12-19,Philadelphia,2,41.5,38.0
 2026-12-19,Philadelphia,3,41.5,38.0
@@ -239,6 +242,7 @@ date,city,hour,guess,so_far
 2026-12-19,Phoenix,10,71.2,59.0
 2026-12-19,Phoenix,13,71.7,71
 2026-12-19,Phoenix,14,72.5,71.0
+2026-12-19,Phoenix,15,73,73
 2026-12-19,San Antonio,0,64.6,51.0
 2026-12-19,San Antonio,1,64.6,51.0
 2026-12-19,San Antonio,2,64.6,51.0
@@ -254,13 +258,14 @@ date,city,hour,guess,so_far
 2026-12-19,San Antonio,14,66.0,66.0
 2026-12-19,San Antonio,15,66.0,66.0
 2026-12-19,San Antonio,16,66.0,66.0
+2026-12-19,San Antonio,17,66.0,66.0
 2026-12-19,San Francisco,1,60.4,52.0
 2026-12-19,San Francisco,3,60.7,52.0
 2026-12-19,San Francisco,4,60.2,52.0
 2026-12-19,San Francisco,5,60.1,52.0
 2026-12-19,San Francisco,6,60.0,52.0
 2026-12-19,San Francisco,8,60.2,52.0
-2026-12-19,San Francisco,9,61.4,54.0
+2026-12-19,San Francisco,9,60.1,54.0
 2026-12-19,Seattle,0,45,45
 2026-12-19,Seattle,1,45.0,45.0
 2026-12-19,Seattle,2,45.0,45.0
