@@ -223,9 +223,10 @@ def slip_card(s):
     return base.replace("Payout includes your $10 and Kalshi fees. ", "")
 
 
-def post_slip(url, s):
+def post_slip(url, s, ping=False):
+    """A pick slipping or losing. Goes to the quiet "pick updates" channel, so by default it pings nobody."""
     word, side = ("losing", "under 50%") if s["now"] < 0.5 else ("slipping", "could go either way"), "Yes" if s["side"] == "YES" else "No"
-    return send(url, f"@everyone **{s['city']} is {word[0]}**: {side} on {s['range']} went from {s['was']:.0%} to {s['now']:.0%}, {word[1]}.", draw(slip_card(s)), ping=True)
+    return send(url, ("@everyone " if ping else "") + f"**{s['city']} is {word[0]}**: {side} on {s['range']} went from {s['was']:.0%} to {s['now']:.0%}, {word[1]}.", draw(slip_card(s)), ping=ping)
 
 
 def post_alert(url, a, ping=True, edit=None):

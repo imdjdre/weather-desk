@@ -112,6 +112,11 @@ def push(title, msg):
         pass
 
 
+def updates():
+    """Slipping and losing picks go to their own Pro channel, so pro-alerts only holds buy alerts. Until that link is saved, they post quietly in pro-alerts."""
+    return os.environ.get("DISCORD_TEST") or os.environ.get("DISCORD_UPDATES") or os.environ.get("DISCORD_ALERTS")
+
+
 def channel():
     return os.environ.get("DISCORD_TEST") or os.environ.get("DISCORD_ALERTS")
 
@@ -207,9 +212,9 @@ def main():
             told = {k: v for k, v in told.items() if k.split("|")[0] in today}
             seen = {k: v for k, v in seen.items() if k.split("|")[0] in today}
             cards = {k: v for k, v in cards.items() if k.split("|")[0] in today}
-            for s in slipping(picks or [], got, seen) if got and channel() else []:
+            for s in slipping(picks or [], got, seen) if got and updates() else []:
                 try:
-                    discord_post.post_slip(channel(), s)
+                    discord_post.post_slip(updates(), s)
                 except Exception as problem:
                     print(f"Couldn't post a slipping alert: {type(problem).__name__}", flush=True)
         no_prices = 0 if got else no_prices + 1

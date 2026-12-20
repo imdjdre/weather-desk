@@ -34,6 +34,7 @@ jobs:
         env:                          # saved in Settings > Secrets and variables > Actions
           DISCORD_TEST: ${{ secrets.DISCORD_TEST }}
           DISCORD_ALERTS: ${{ secrets.DISCORD_ALERTS }}
+          DISCORD_UPDATES: ${{ secrets.DISCORD_UPDATES }}   # slipping/losing picks, no ping
         run: python3 -u live_prices.py live-out
       - name: Start the next run
         if: ${{ !cancelled() }}
