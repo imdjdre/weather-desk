@@ -187,7 +187,7 @@ def alert_card(a, gone=None):
         lasted = max(1, round((gone - seen).total_seconds() / 60))
         warn = f"<b>This One Is Gone</b><span>Lasted {lasted} minute{'' if lasted == 1 else 's'}. Keep alerts on.</span>"
     else:
-        warn = f"<b>This Won't Last</b><span>Prices can move any minute. Over {top}¢, skip it.</span>"
+        warn = f"<b>This Won't Last</b><span>Over {top}¢, skip it. Card turns gray when it's gone.</span>"
     right = f"Ended <em>{clock(gone)}</em>" if gone else f"{seen:%A, %b} {seen.day}"
     return f"""<!doctype html><meta charset=utf8><style>@font-face{{font-family:A;src:url({font});font-weight:100 900;font-stretch:62% 125%}}
 *{{box-sizing:border-box;margin:0}}body{{width:1080px;height:940px;background:#07080a;color:#f3f6f7;font:500 26px A;position:relative;overflow:hidden;padding:52px 48px;font-variant-numeric:tabular-nums}}
@@ -234,7 +234,7 @@ def post_alert(url, a, ping=True, edit=None):
     markup, top = alert_card(a)
     word = "Yes" if a["side"] == "YES" else "No"
     # @everyone only reaches people who can see the channel, so in a Pro-only channel that means Pro members
-    text = ("@everyone " if ping else "") + f"**Best price right now: {a['city']}**, {word} on {a['range']} at {a['cost'] * 100:.0f}¢. Over {top}¢, skip it."
+    text = ("@everyone " if ping else "") + f"**Best price right now: {a['city']}**, {word} on {a['range']} at {a['cost'] * 100:.0f}¢. Over {top}¢, skip it. If this card turns gray, the deal is gone."
     if a.get("event"):
         text += f" [Open on Kalshi](<{market(a['event'])}>)"
     return send(url, text, draw(markup), ping=ping, edit=edit) or edit
@@ -242,7 +242,7 @@ def post_alert(url, a, ping=True, edit=None):
 
 def end_alert(url, a, ended):
     markup, _ = alert_card(a, ended)
-    send(url, f"**Gone: {a['city']}**. This is no longer our best price.", draw(markup), edit=a["message"])
+    send(url, f"**Deal gone: {a['city']}**. This is no longer our best price, so skip it.", draw(markup), edit=a["message"])
 
 
 def draw(markup):
