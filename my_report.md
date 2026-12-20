@@ -1,14 +1,14 @@
 # High Caller: my private report
 
-Updated Sunday, Dec 20 at 10:03 AM Eastern
+Updated Sunday, Dec 20 at 10:31 AM Eastern
 
 ## Wins and losses
 
 | Bets | Won | Lost | Per $1 contract |
 |---|---|---|---|
 | Main bets (public) | 5 | 5 | -$0.66 |
-| Picks of the day (on the site) | 13 | 6 | +$0.26 |
-| Hidden practice bets | 49 | 17 | -$0.99 |
+| Picks of the day (on the site) | 14 | 6 | +$0.36 |
+| Hidden practice bets | 53 | 17 | -$0.29 |
 | Test replay of 58 old nights (not your record) | 0 | 2 | -$1.31 |
 
 Average miss: 1.83° before learning, 1.84° after. Corrections are on.
@@ -19,11 +19,11 @@ Past nights replayed at five times of day, betting our way at Kalshi's real pric
 
 | Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
 |---|---|---|---|---|
-| 11 AM the day before | 406 of 1133 | 592 of 1133 | 120 of 179 | -3.8% |
-| 3 PM the day before | 406 of 1133 | 613 of 1133 | 113 of 186 | -12.7% |
-| 9 PM the day before | 419 of 1153 | 646 of 1153 | 122 of 189 | -6.9% |
-| 8 AM that day | 445 of 1153 | 698 of 1153 | 98 of 153 | -7.5% |
-| 11 AM that day | 422 of 1133 | 718 of 1133 | 85 of 139 | -12.0% |
+| 11 AM the day before | 408 of 1136 | 595 of 1136 | 120 of 179 | -3.8% |
+| 3 PM the day before | 408 of 1136 | 615 of 1136 | 114 of 187 | -12.3% |
+| 9 PM the day before | 421 of 1156 | 648 of 1156 | 123 of 190 | -6.6% |
+| 8 AM that day | 447 of 1156 | 700 of 1156 | 99 of 154 | -7.1% |
+| 11 AM that day | 424 of 1136 | 721 of 1136 | 86 of 140 | -11.6% |
 
 It trusts its own odds 9% at night and 9% during the day. The rest goes to the bettors. It started at 50%.
 
@@ -80,8 +80,8 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 4 AM | - | 15 of 18 |
 | 5 AM | - | 13 of 16 |
 | 6 AM | - | 13 of 16 |
-| 7 AM | - | 4 of 4 |
-| 8 AM | - | 2 of 2 |
+| 7 AM | - | 5 of 5 |
+| 8 AM | - | 3 of 3 |
 
 ## Best time to bet
 
@@ -91,7 +91,7 @@ What the same rule would have done at other times.
 |---|---|---|---|
 | 9 PM the night before | 0 | 0 | +$0.00 |
 | 8 AM | 5 | 1 | +$0.62 |
-| 11 AM | 1 | 2 | -$0.92 |
+| 11 AM | 2 | 2 | -$0.48 |
 | 2 PM | 1 | 5 | -$1.71 |
 
 ## Practice bets
@@ -119,8 +119,8 @@ What the same rule would have done at other times.
 | 12-20 | Austin | No on 64° to 65° | 74¢ | waiting |
 | 12-20 | Atlanta | No on 59° to 60° | 84¢ | waiting |
 | 12-19 | Washington DC | No on 41° to 42° | 72¢ | **won** |
-| 12-19 | Seattle | No on 46° to 47° | 88¢ | waiting |
-| 12-19 | San Francisco | No on 59° or below | 69¢ | waiting |
+| 12-19 | Seattle | No on 46° to 47° | 88¢ | **won** |
+| 12-19 | San Francisco | No on 59° or below | 69¢ | **won** |
 | 12-19 | San Antonio | No on 67° to 68° | 91¢ | **won** |
 | 12-19 | Phoenix | No on 76° to 77° | 90¢ | **won** |
 | 12-19 | Philadelphia | No on 40° to 41° | 61¢ | lost |
@@ -129,8 +129,8 @@ What the same rule would have done at other times.
 | 12-19 | New Orleans | No on 57° to 58° | 84¢ | **won** |
 | 12-19 | Minneapolis | No on 46° or above | 68¢ | **won** |
 | 12-19 | Miami | No on 71° to 72° | 67¢ | lost |
-| 12-19 | Los Angeles | No on 74° to 75° | 89¢ | waiting |
-| 12-19 | Las Vegas | No on 66° to 67° | 78¢ | waiting |
+| 12-19 | Los Angeles | No on 74° to 75° | 89¢ | **won** |
+| 12-19 | Las Vegas | No on 66° to 67° | 78¢ | **won** |
 | 12-19 | Houston | No on 64° to 65° | 64¢ | **won** |
 | 12-19 | Denver | No on 59° to 60° | 73¢ | **won** |
 | 12-19 | Dallas | No on 63° to 64° | 70¢ | **won** |
