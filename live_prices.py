@@ -136,15 +136,41 @@ def finish(spot):
             print(f"Couldn't mark the alert gone: {type(problem).__name__}", flush=True)
 
 
+def slipping(picks, got, seen):
+    """Official picks that were likely winners (70% or better) and just stopped being one. Each is told once a day, and once more if it starts losing."""
+    out = []
+    for t in picks:
+        p, m = t["pick"], got.get(t["event"].upper()) or {}
+        row = next((r for r in t["rows"] if r["range"] == p["range"]), None)
+        quotes = [m.get(r["range"]) for r in t["rows"]]
+        if row is None or row.get("now") is None or not all(quotes) or any(q[2] != "active" for q in quotes):
+            continue                                              # no chance to show, or the day is already decided
+        now = row["now"] if p["side"] == "YES" else 1 - row["now"]
+        key = f"{t['event'].upper()}|{p['side']}|{p['range']}"
+        was, level = seen.get(key) or [None, 0]                   # level: 0 fine, 1 told it's slipping, 2 told it's losing
+        if now >= 0.7:
+            seen[key] = [round(now, 3), level]
+            continue
+        reached = 2 if now < 0.5 else 1
+        if was is not None and reached > level:
+            q = m[p["range"]]
+            cost = q[1] if p["side"] == "YES" else (None if q[0] is None else round(1 - q[0], 4))
+            out.append(dict(city=t["city"], side=p["side"], range=p["range"], was=was, now=round(now, 3), cost=cost,
+                            at=datetime.now(timezone.utc).isoformat(timespec="seconds")))
+            seen[key] = [was, reached]
+    return out
+
+
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "live-out")
     out.mkdir(exist_ok=True)
     stop, last = time.time() + RUN_FOR, None
     picks, picked_at, spot, last_spot, made = None, 0, None, None, None
-    told, warned = {}, {}
+    told, warned, seen = {}, {}, {}
     try:                                   # carry on from the last run so "spotted" times and alerts don't restart
         before = json.loads((out / "live.json").read_text())
         spot, told, warned = before.get("best"), before.get("told") or {}, before.get("warned") or {}
+        seen = before.get("seen") or {}
     except Exception:
         pass
     no_prices = 0
@@ -157,6 +183,12 @@ def main():
             picks, made, picked_at = fresh if fresh is not None else picks, when or made, time.time()
             today = {e for e in events()}
             told = {k: v for k, v in told.items() if k.split("|")[0] in today}
+            seen = {k: v for k, v in seen.items() if k.split("|")[0] in today}
+            for s in slipping(picks or [], got, seen) if got and channel() else []:
+                try:
+                    discord_post.post_slip(channel(), s)
+                except Exception as problem:
+                    print(f"Couldn't post a slipping alert: {type(problem).__name__}", flush=True)
         no_prices = 0 if got else no_prices + 1
         troubles = {"prices": no_prices >= 10, "site": bool(made) and (datetime.now(timezone.utc) - made).total_seconds() > STALE}
         for name, bad in troubles.items():            # one message when it breaks, one when it's back
@@ -180,7 +212,7 @@ def main():
         if got and (got != last or (spot or {}).get("city") != (last_spot or {}).get("city")):
             last_spot = dict(spot) if spot else None          # only save when a price moved, so browsers can reuse what they have
             last = got
-            (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "best": spot, "told": told, "warned": warned, "m": got}, separators=(",", ":")))
+            (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "best": spot, "told": told, "warned": warned, "seen": seen, "m": got}, separators=(",", ":")))
             subprocess.run(["git", "-C", str(out), "add", "live.json"], check=True)
             subprocess.run(["git", "-C", str(out), "commit", "-q", "--amend", "--allow-empty", "-m", "Live prices"], check=True)
             subprocess.run(["git", "-C", str(out), "push", "-q", "-f", "origin", "HEAD:live"], check=False)

@@ -170,6 +170,26 @@ footer{{margin-top:auto;color:#b4bcc3;font:500 22px A;text-align:center}}</style
 <footer>Payout includes your $10 and Kalshi fees. {NOTE}</footer></main>""", top
 
 
+def slip_card(s):
+    """Orange card: an official pick that was likely to win and no longer is. s: city, side, range, was, now, cost (None if no price)."""
+    base, _ = alert_card(dict(s, cost=s["cost"] or 0.5, since=s["at"]))
+    losing = s["now"] < 0.5
+    ac, hi, mark = ("#ff5a48", "#ff9a8c", "red") if losing else ("#ff8a35", "#ffbe8a", "orange")
+    a, b = base.index("<span class=rib>"), base.index("<p class=t>")
+    price = f"{s['cost'] * 100:.0f}¢" if s["cost"] else "None"
+    warn = ("<b>Now Losing</b><span>Our chance dropped under 50%.</span>" if losing
+            else "<b>Could Go Either Way</b><span>It's no longer a likely winner.</span>")
+    base = (base[:a] + f"<span class=rib>{'Losing' if losing else 'Slipping'}</span><h1>{html.escape(s['city'])}</h1><p class=say>We Said <i>{'Yes' if s['side'] == 'YES' else 'No'}</i> On {words(s['range'])}</p>"
+            f"<div class=g><div class=s><small>Chance Before</small><b>{s['was']:.0%}</b></div><div class=s><small>Chance Now</small><b>{s['now']:.0%}</b></div><div class=s><small>Price Now</small><b>{price}</b></div></div><div class=w>{warn}</div>" + base[b:])
+    base = base.replace(logo("purple", 92), logo(mark, 92)).replace("#a974ff", ac).replace("#c9a6ff", hi).replace("First Seen", "Changed")
+    return base.replace("Payout includes your $10 and Kalshi fees. ", "")
+
+
+def post_slip(url, s):
+    word, side = ("losing", "under 50%") if s["now"] < 0.5 else ("slipping", "could go either way"), "Yes" if s["side"] == "YES" else "No"
+    return send(url, f"@everyone **{s['city']} is {word[0]}**: {side} on {s['range']} went from {s['was']:.0%} to {s['now']:.0%}, {word[1]}.", draw(slip_card(s)), ping=True)
+
+
 def post_alert(url, a):
     """Send a new best price straight away. Returns the message's id so it can be marked gone later."""
     markup, top = alert_card(a)
