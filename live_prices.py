@@ -71,8 +71,14 @@ def site_picks():
 
 
 def best_now(picks, got):
-    """The site's purple pick, worked out with the newest prices: the likely winner that pays the most."""
-    best, top = None, 0.0
+    """The site's top purple pick: the likely winner that pays the most."""
+    found = best_all(picks, got)
+    return found[0] if found else None
+
+
+def best_all(picks, got):
+    """Every pick the site shows in purple, worked out with the newest prices: likely winners (70%+) whose price still pays. Best first."""
+    found = []
     for t in picks:
         m = got.get(t["event"].upper()) or {}
         q = [m.get(r["range"]) for r in t["rows"]]
@@ -88,9 +94,13 @@ def best_now(picks, got):
         if cost is None or now is None or not 0.7 <= now < 0.97 or not 0.01 < cost < 0.99:
             continue
         worth = now * (10 + 10 / (cost + FEE * cost * (1 - cost)) - 10) - 10
-        if worth > top:
-            best, top = dict(city=t["city"], side=p["side"], range=p["range"], cost=round(cost, 2), now=round(now, 3), event=t["event"].upper()), worth
-    return best
+        if worth > 0:
+            found.append((worth, dict(city=t["city"], side=p["side"], range=p["range"], cost=round(cost, 2), now=round(now, 3), event=t["event"].upper())))
+    return [b for _, b in sorted(found, key=lambda x: -x[0])]
+
+
+def key_of(b):
+    return f"{b['event']}|{b['side']}|{b['range']}"
 
 
 def push(title, msg):
@@ -106,11 +116,11 @@ def channel():
     return os.environ.get("DISCORD_TEST") or os.environ.get("DISCORD_ALERTS")
 
 
-def alert(spot, told, cards):
+def alert(spot, told, cards, ping=True):
     """Tell people about a new best price, once per bet unless it gets clearly cheaper. Members hear it in Discord;
     until that private link is saved, it goes to the owner's phone as before.
     cards: the Discord message of each bet, so one that went gray turns purple again if the bet is back on top, like on the site."""
-    key = f"{spot['event']}|{spot['side']}|{spot['range']}"
+    key = key_of(spot)
     if key in told and spot["cost"] > told[key] - AGAIN + 1e-9:
         if channel():
             try:                                       # nobody gets pinged twice for the same bet
@@ -122,12 +132,14 @@ def alert(spot, told, cards):
     if channel():
         for wait in (3, 10, 0):
             try:
-                spot["message"] = cards[key] = discord_post.post_alert(channel(), spot)
+                spot["message"] = cards[key] = discord_post.post_alert(channel(), spot, ping=ping)   # only the top one pings
                 return
             except Exception as problem:              # never print the link: it is private
                 print(f"Couldn't post the alert: {type(problem).__name__}", flush=True)
                 time.sleep(wait)
         push("High Caller: a Discord alert failed", "A best price came up but Discord didn't take it. Check the DISCORD_ALERTS link.")
+        return
+    if not ping:
         return
     word = "Yes" if spot["side"] == "YES" else "No"
     push("New best price on High Caller", f"{spot['city']}: {word} on {spot['range']} at {round(spot['cost'] * 100)}c. Prices move, so it won't last long.")
@@ -171,14 +183,16 @@ def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "live-out")
     out.mkdir(exist_ok=True)
     stop, last = time.time() + RUN_FOR, None
-    picks, picked_at, spot, last_spot, made = None, 0, None, None, None
-    told, warned, seen, cards, last_cards = {}, {}, {}, {}, {}
+    picks, picked_at, spot, last_spot, made, spots = None, 0, None, None, None, {}
+    told, warned, seen, cards, last_cards, last_spots = {}, {}, {}, {}, {}, {}
     try:                                   # carry on from the last run so "spotted" times and alerts don't restart
         before = json.loads((out / "live.json").read_text())
         spot, told, warned = before.get("best"), before.get("told") or {}, before.get("warned") or {}
         seen, cards = before.get("seen") or {}, before.get("cards") or {}
-        if spot and channel() and not spot.get("message"):      # the site shows this one but Discord doesn't: catch up once
-            alert(spot, told, cards)
+        spots = before.get("spots") or ({key_of(spot): spot} if spot and spot.get("event") else {})
+        for s_ in spots.values():
+            if channel() and not s_.get("message"):     # the site shows this one but Discord doesn't: catch up once, quietly
+                alert(s_, told, cards, ping=False)
     except Exception:
         pass
     no_prices = 0
@@ -208,20 +222,22 @@ def main():
                 push("High Caller is back", "Prices are coming through again." if name == "prices" else "The site is updating again.")
             warned[name] = bad
         if got and picks is not None:
-            best = best_now(picks, got)
-            same = spot and best and all(spot.get(k) == best[k] for k in ("city", "side", "range"))
-            if not same:
-                finish(spot)
-                spot = None
-            if best and not same:
-                spot = dict(best, since=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-                alert(spot, told, cards)
-            elif best:
-                spot.update(cost=best["cost"], now=best["now"], event=best["event"])
-        if got and (got != last or (spot or {}).get("city") != (last_spot or {}).get("city") or cards != last_cards):
+            found = best_all(picks, got)             # every purple pick gets its own card; a card turns gray when its price is gone
+            keys = [key_of(b) for b in found]
+            for k in [k for k in spots if k not in keys]:
+                finish(spots.pop(k))
+            for i, b in enumerate(found):
+                k = key_of(b)
+                if k in spots:
+                    spots[k].update(cost=b["cost"], now=b["now"], event=b["event"])
+                else:
+                    spots[k] = dict(b, since=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                    alert(spots[k], told, cards, ping=i == 0)
+            spot = spots[keys[0]] if keys else None
+        if got and (got != last or (spot or {}).get("city") != (last_spot or {}).get("city") or cards != last_cards or sorted(spots) != sorted(last_spots)):
             last_spot = dict(spot) if spot else None          # only save when a price moved, so browsers can reuse what they have
-            last, last_cards = got, dict(cards)
-            (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "best": spot, "told": told, "warned": warned, "seen": seen, "cards": cards, "m": got}, separators=(",", ":")))
+            last, last_cards, last_spots = got, dict(cards), dict(spots)
+            (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "best": spot, "spots": spots, "told": told, "warned": warned, "seen": seen, "cards": cards, "m": got}, separators=(",", ":")))
             subprocess.run(["git", "-C", str(out), "add", "live.json"], check=True)
             subprocess.run(["git", "-C", str(out), "commit", "-q", "--amend", "--allow-empty", "-m", "Live prices"], check=True)
             subprocess.run(["git", "-C", str(out), "push", "-q", "-f", "origin", "HEAD:live"], check=False)
