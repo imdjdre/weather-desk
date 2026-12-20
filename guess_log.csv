@@ -310,5 +310,6 @@ date,city,hour,guess,so_far
 2026-12-19,Washington DC,15,43.0,43.0
 2026-12-19,Washington DC,16,43.0,43.0
 2026-12-19,Washington DC,18,43.0,43.0
-2026-12-20,Miami,0,72.0,59
-2026-12-20,Philadelphia,0,45.3,32
+2026-12-20,Boston,0,37.2,32
+2026-12-20,Miami,0,72.0,59.0
+2026-12-20,Philadelphia,0,45.3,32.0
