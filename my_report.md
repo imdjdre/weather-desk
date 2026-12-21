@@ -1,14 +1,14 @@
 # High Caller: my private report
 
-Updated Monday, Dec 21 at 10:01 AM Eastern
+Updated Monday, Dec 21 at 10:34 AM Eastern
 
 ## Wins and losses
 
 | Bets | Won | Lost | Per $1 contract |
 |---|---|---|---|
 | Main bets (public) | 5 | 5 | -$0.66 |
-| Picks of the day (on the site) | 16 | 7 | -$0.14 |
-| Hidden practice bets | 63 | 23 | -$2.40 |
+| Picks of the day (on the site) | 18 | 7 | +$0.26 |
+| Hidden practice bets | 65 | 25 | -$3.19 |
 | Test replay of 59 old nights (not your record) | 0 | 2 | -$1.31 |
 
 Average miss: 1.82° before learning, 1.83° after. Corrections are on.
@@ -76,12 +76,12 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 12 AM | - | 19 of 20 |
 | 1 AM | - | 18 of 20 |
 | 2 AM | - | 18 of 20 |
-| 3 AM | - | 19 of 20 |
+| 3 AM | - | 18 of 20 |
 | 4 AM | - | 16 of 20 |
 | 5 AM | - | 16 of 20 |
 | 6 AM | - | 16 of 18 |
 | 7 AM | - | 13 of 14 |
-| 8 AM | - | 8 of 9 |
+| 8 AM | - | 9 of 10 |
 
 ## Best time to bet
 
@@ -90,8 +90,8 @@ What the same rule would have done at other times.
 | If we had bet at | Won | Lost | Per $1 contract |
 |---|---|---|---|
 | 9 PM the night before | 0 | 0 | +$0.00 |
-| 8 AM | 7 | 2 | +$0.54 |
-| 11 AM | 3 | 4 | -$0.91 |
+| 8 AM | 8 | 3 | +$0.13 |
+| 11 AM | 4 | 4 | -$0.23 |
 | 2 PM | 1 | 5 | -$1.71 |
 
 ## Practice bets
@@ -119,8 +119,8 @@ What the same rule would have done at other times.
 | 12-21 | Austin | No on 71° to 72° | 72¢ | waiting |
 | 12-21 | Atlanta | No on 64° to 65° | 92¢ | waiting |
 | 12-20 | Washington DC | Yes on 48° to 49° | 21¢ | **won** |
-| 12-20 | Seattle | No on 41° to 42° | 80¢ | waiting |
-| 12-20 | San Francisco | No on 62° to 63° | 77¢ | waiting |
+| 12-20 | Seattle | No on 41° to 42° | 80¢ | **won** |
+| 12-20 | San Francisco | No on 62° to 63° | 77¢ | lost |
 | 12-20 | San Antonio | No on 68° to 69° | 91¢ | **won** |
 | 12-20 | Phoenix | No on 72° or below | 95¢ | **won** |
 | 12-20 | Philadelphia | Yes on 45° to 46° | 34¢ | lost |
@@ -129,8 +129,8 @@ What the same rule would have done at other times.
 | 12-20 | New Orleans | No on 57° or below | 66¢ | **won** |
 | 12-20 | Minneapolis | No on 44° or above | 63¢ | lost |
 | 12-20 | Miami | No on 76° to 77° | 91¢ | **won** |
-| 12-20 | Los Angeles | Yes on 72° to 73° | 22¢ | waiting |
-| 12-20 | Las Vegas | No on 60° to 61° | 93¢ | waiting |
+| 12-20 | Los Angeles | Yes on 72° to 73° | 22¢ | lost |
+| 12-20 | Las Vegas | No on 60° to 61° | 93¢ | **won** |
 | 12-20 | Houston | No on 61° or below | 74¢ | lost |
 | 12-20 | Denver | No on 62° to 63° | 79¢ | lost |
 | 12-20 | Dallas | No on 71° to 72° | 94¢ | **won** |
