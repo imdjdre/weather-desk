@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parent
 ART, STATE = HERE / "discord", HERE / "discord_state.json"
+FIX = HERE / "discord_fix.json"            # {"2026-12-19-results": "<message id>"}: redraw a card already sent, then forget it
 RECORD_FROM = date(2026, 12, 18)
 INVITE = "discord.gg/R3kMxfEZNG"
 SITE = "highcaller.shop"
@@ -330,9 +331,22 @@ def main():
         sent = []
     folder, failed = HERE / "discord_out", False
     folder.mkdir(exist_ok=True)
+    try:
+        fix = json.loads(FIX.read_text())
+    except (OSError, ValueError):
+        fix = {}
     for key, channel, text, markup, height in plan(log, now):
         tag = ("test:" if testing else "") + key
         url = testing or os.environ.get(channel)
+        if key in fix and url and not dry:                 # change a card that already went out, in place
+            try:
+                send(url, text, picture(markup, height, folder / f"{key}.png"), edit=fix.pop(key))
+                FIX.write_text(json.dumps(fix, indent=0))
+                print("Updated", key)
+            except Exception as problem:
+                failed = True
+                print(f"Couldn't update {key}: {type(problem).__name__}")
+            continue
         if not dry and tag in sent:
             continue
         if not dry and not url:

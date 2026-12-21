@@ -71,7 +71,7 @@ jobs:
         run: |
           python3 discord_post.py || failed=1
           if [ -f discord_state.json ]; then          # remember what was sent, even if a later card failed
-            git add discord_state.json
+            git add discord_state.json $(ls discord_fix.json 2>/dev/null)
             git diff --cached --quiet || { git commit -m "Posted to Discord"; git pull --rebase -X theirs origin main; git push; }
           fi
           exit ${failed:-0}
