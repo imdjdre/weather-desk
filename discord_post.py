@@ -169,7 +169,7 @@ def results_card(day, picks, finals, book):
             f'<p>Record starts December 18. Finished days only.</p></div><strong>{w / t:.0%}</strong></div><div class=g>{cells}</div><div class=key>{key}</div></div>')
     height = 980 + 124 * total
     return page(look, height, "Final", f"{day:%A}'s Results", f"{day:%B} {day.day}", body,
-                f"<b>{SITE} · {INVITE}</b><p>Past results don't promise future wins. {NOTE}</p>", LOOK[kind(w, t)][1]), height, (won, total, w, t)
+                f"<b>{SITE}</b><p>Past results don't promise future wins. {NOTE}</p>", LOOK[kind(w, t)][1]), height, (won, total, w, t)
 
 
 def alert_card(a, gone=None):
@@ -301,7 +301,7 @@ def plan(log, now):
     for d in (today - timedelta(days=n) for n in range(7, -1, -1)):     # a late grade, or a channel connected late, still gets posted
         if d in graded:
             page_, height, (won, total, w, t) = results_card(d, *graded[d], book)
-            out.append((f"{d}-results", "DISCORD_RESULTS", f"**{d:%A}, {d:%b} {d.day}: FINAL** {won} of {total} right. Week so far: {w} of {t} ({w / t:.0%}).\n-# See every pick at <https://{SITE}> · Join us: <https://{INVITE}>", page_, height))
+            out.append((f"{d}-results", "DISCORD_RESULTS", f"**{d:%A}, {d:%b} {d.day}: FINAL** {won} of {total} right. Week so far: {w} of {t} ({w / t:.0%}).\n-# See every pick at <https://{SITE}>", page_, height))
     for d in (today, today + timedelta(days=1)):
         rows = days.get(d, [])
         picks = [r for r in rows if r["daily"]]
