@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Sunday, Dec 20 at 08:08 PM Eastern
+Updated Sunday, Dec 20 at 08:35 PM Eastern
 
 ## Wins and losses
 
@@ -31,10 +31,10 @@ It trusts its own odds 9% at night and 9% during the day. The rest goes to the b
 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
-| New York | 5 | 54 | -1.9° | 0% |
-| Chicago | 5 | 67 | -1.0° | 0% |
-| Miami | 5 | 71 | -0.5° | 0% |
-| Los Angeles | 5 | 56 | -1.2° | 0% |
+| New York | 5 | 55 | -1.9° | 0% |
+| Chicago | 5 | 68 | -1.1° | 0% |
+| Miami | 5 | 72 | -0.5° | 0% |
+| Los Angeles | 5 | 57 | -1.2° | 0% |
 
 ## Hidden hourly guesses
 
@@ -100,6 +100,7 @@ What the same rule would have done at other times.
 | 12-21 | Las Vegas | No on 61° to 62° | 58¢ | waiting |
 | 12-21 | Houston | No on 67° or below | 71¢ | waiting |
 | 12-21 | Denver | No on 66° to 67° | 71¢ | waiting |
+| 12-21 | Dallas | No on 67° or below | 73¢ | waiting |
 | 12-21 | Chicago | No on 46° to 47° | 68¢ | waiting |
 | 12-21 | Boston | No on 50° to 51° | 84¢ | waiting |
 | 12-21 | Austin | No on 71° to 72° | 72¢ | waiting |
@@ -144,4 +145,3 @@ What the same rule would have done at other times.
 | 12-19 | Boston | No on 42° to 43° | 73¢ | lost |
 | 12-19 | Austin | No on 66° to 67° | 71¢ | lost |
 | 12-19 | Atlanta | No on 51° to 52° | 96¢ | **won** |
-| 12-18 | Washington DC | No on 51° to 52° | 58¢ | lost |
