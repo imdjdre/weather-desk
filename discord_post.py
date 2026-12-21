@@ -297,7 +297,7 @@ def plan(log, now):
                 r["won"] = r["daily"].lower() == r["result"]
             book[d], graded[d] = (sum(r["won"] for r in picks), len(picks)), (picks, finals)
     out, today = [], now.date()
-    for d in (today - timedelta(days=n) for n in (3, 2, 1, 0)):          # a late grade still gets posted
+    for d in (today - timedelta(days=n) for n in range(7, -1, -1)):     # a late grade, or a channel connected late, still gets posted
         if d in graded:
             page_, height, (won, total, w, t) = results_card(d, *graded[d], book)
             out.append((f"{d}-results", "DISCORD_RESULTS", f"**{d:%A}, {d:%b} {d.day}: FINAL** {won} of {total} right. Week so far: {w} of {t} ({w / t:.0%}).", page_, height))
@@ -332,7 +332,10 @@ def main():
     for key, channel, text, markup, height in plan(log, now):
         tag = ("test:" if testing else "") + key
         url = testing or os.environ.get(channel)
-        if not dry and (tag in sent or not url):
+        if not dry and tag in sent:
+            continue
+        if not dry and not url:
+            print(f"Not posting {key}: the {channel} secret isn't saved in GitHub")
             continue
         try:
             image = picture(markup, height, folder / f"{key}.png")
