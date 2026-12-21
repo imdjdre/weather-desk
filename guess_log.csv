@@ -582,7 +582,7 @@ date,city,hour,guess,so_far
 2026-12-21,Atlanta,8,58.9,41.0
 2026-12-21,Atlanta,9,59.0,44
 2026-12-21,Atlanta,10,59.4,50.0
-2026-12-21,Atlanta,12,59.9,58.0
+2026-12-21,Atlanta,12,60.0,58.0
 2026-12-21,Austin,0,69.9,60
 2026-12-21,Austin,1,70.1,60.0
 2026-12-21,Austin,2,70.2,60.0
@@ -632,7 +632,7 @@ date,city,hour,guess,so_far
 2026-12-21,Dallas,9,69.0,62.0
 2026-12-21,Dallas,10,70.4,63.0
 2026-12-21,Dallas,11,70.5,65
-2026-12-21,Dallas,13,69.5,68
+2026-12-21,Dallas,13,69.5,68.0
 2026-12-21,Denver,0,62.1,49
 2026-12-21,Denver,1,62.1,49.0
 2026-12-21,Denver,2,62.1,50
@@ -664,6 +664,7 @@ date,city,hour,guess,so_far
 2026-12-21,Las Vegas,7,60.4,59.0
 2026-12-21,Las Vegas,8,60.6,59.0
 2026-12-21,Las Vegas,9,60.6,59.0
+2026-12-21,Las Vegas,10,60.3,59.0
 2026-12-21,Los Angeles,0,62.3,62.0
 2026-12-21,Los Angeles,1,62.0,62.0
 2026-12-21,Los Angeles,3,62.0,62.0
@@ -739,7 +740,7 @@ date,city,hour,guess,so_far
 2026-12-21,Philadelphia,8,52.6,44
 2026-12-21,Philadelphia,10,55.0,55.0
 2026-12-21,Philadelphia,12,55.0,55.0
-2026-12-21,Philadelphia,13,56,56
+2026-12-21,Philadelphia,13,56.0,56.0
 2026-12-21,Phoenix,0,68.5,54
 2026-12-21,Phoenix,1,68.5,54.0
 2026-12-21,Phoenix,2,68.7,54.0
@@ -759,7 +760,7 @@ date,city,hour,guess,so_far
 2026-12-21,San Antonio,10,70.8,64
 2026-12-21,San Antonio,11,70.9,68
 2026-12-21,San Antonio,12,71.1,68.0
-2026-12-21,San Antonio,13,71.0,68.0
+2026-12-21,San Antonio,13,72.1,68.0
 2026-12-21,San Francisco,0,53.2,50.0
 2026-12-21,San Francisco,2,52.5,50.0
 2026-12-21,San Francisco,3,52.5,50.0
@@ -767,7 +768,7 @@ date,city,hour,guess,so_far
 2026-12-21,San Francisco,5,52.1,50.0
 2026-12-21,San Francisco,6,52.2,50.0
 2026-12-21,San Francisco,7,52.2,50.0
-2026-12-21,San Francisco,10,51.5,50.0
+2026-12-21,San Francisco,10,52,52
 2026-12-21,Seattle,0,37.2,35.0
 2026-12-21,Seattle,1,37.3,35.0
 2026-12-21,Seattle,3,37.3,35.0
@@ -788,4 +789,4 @@ date,city,hour,guess,so_far
 2026-12-21,Washington DC,9,55.5,46
 2026-12-21,Washington DC,10,55.7,49.0
 2026-12-21,Washington DC,12,56.0,56.0
-2026-12-21,Washington DC,14,59,59
+2026-12-21,Washington DC,14,59.0,59.0
