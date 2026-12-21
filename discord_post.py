@@ -229,7 +229,8 @@ def post_slip(url, s, ping=False, role=None):
     """A pick slipping or losing. Goes to the quiet "pick updates" channel, so by default it pings nobody."""
     word, side = ("losing", "under 50%") if s["now"] < 0.5 else ("slipping", "could go either way"), "Yes" if s["side"] == "YES" else "No"
     role = (role or "").strip() or None
-    return send(url, ("@everyone " if ping else f"<@&{role}> " if role else "") + f"**{s['city']} is {word[0]}**: {side} on {s['range']} went from {s['was']:.0%} to {s['now']:.0%}, {word[1]}.", draw(slip_card(s)), ping=ping, role=role)
+    return send(url, ("@everyone " if ping else f"<@&{role}> " if role else "") + f"**{s['city']} is {word[0]}**: {side} on {s['range']} went from {s['was']:.0%} to {s['now']:.0%}, {word[1]}.", draw(slip_card(s)), ping=ping, role=role,
+                color="#ff5a48" if s["now"] < 0.5 else "#ff8a35")
 
 
 def post_alert(url, a, ping=True, edit=None):
@@ -241,12 +242,12 @@ def post_alert(url, a, ping=True, edit=None):
     text = ("@everyone " if ping else "") + f"**Best price right now: {a['city']}**, {word} on {a['range']} at {a['cost'] * 100:.0f}¢. Over {top}¢, skip it. If this card turns gray, the deal is gone."
     if a.get("event"):
         text += f" [Open on Kalshi](<{market(a['event'])}>)"
-    return send(url, text, draw(markup), ping=ping, edit=edit) or edit
+    return send(url, text, draw(markup), ping=ping, edit=edit, color="#a974ff") or edit
 
 
 def end_alert(url, a, ended):
     markup, _ = alert_card(a, ended)
-    send(url, f"**Deal gone: {a['city']}**. This is no longer our best price, so skip it.", draw(markup), edit=a["message"])
+    send(url, f"**Deal gone: {a['city']}**. This is no longer our best price, so skip it.", draw(markup), edit=a["message"], color="#8b939d")
 
 
 def draw(markup):
@@ -258,9 +259,12 @@ def draw(markup):
         return None
 
 
-def send(url, text, image, ping=False, edit=None, role=None):
-    """Posts a message, or changes one already sent (edit = its id). Returns the message id."""
+def send(url, text, image, ping=False, edit=None, role=None, color=None):
+    """Posts a message, or changes one already sent (edit = its id). Returns the message id.
+    color: the card's main color, drawn as a strip down the post's left edge (the card sits inside a Discord embed)."""
     note = {"content": text, "allowed_mentions": {"parse": ["everyone"] if ping else []}}
+    if color and image:
+        note["embeds"] = [{"color": int(color.lstrip("#"), 16), "image": {"url": "attachment://high-caller.png"}}]
     if role:                                               # ping only the people who took this role
         note["allowed_mentions"]["roles"] = [role]
     if edit and image:
@@ -286,7 +290,7 @@ def send(url, text, image, ping=False, edit=None, role=None):
 
 
 def plan(log, now):
-    """What should be posted right now, as (id, channel, message, page, height)."""
+    """What should be posted right now, as (id, channel, color, message, page, height)."""
     days = defaultdict(list)
     for r in log:
         days[date.fromisoformat(r["date"])].append(r)
@@ -302,7 +306,7 @@ def plan(log, now):
     for d in (today - timedelta(days=n) for n in range(7, -1, -1)):     # a late grade, or a channel connected late, still gets posted
         if d in graded:
             page_, height, (won, total, w, t) = results_card(d, *graded[d], book)
-            out.append((f"{d}-results", "DISCORD_RESULTS", f"**{d:%A}, {d:%b} {d.day}: FINAL** {won} of {total} right. Week so far: {w} of {t} ({w / t:.0%}).\n-# See every pick at <https://{SITE}>", page_, height))
+            out.append((f"{d}-results", "DISCORD_RESULTS", LOOK[kind(won, total)][0], f"**{d:%A}, {d:%b} {d.day}: FINAL** {won} of {total} right. Week so far: {w} of {t} ({w / t:.0%}).\n-# See every pick at <https://{SITE}>", page_, height))
     for d in (today, today + timedelta(days=1)):
         rows = days.get(d, [])
         picks = [r for r in rows if r["daily"]]
@@ -310,10 +314,10 @@ def plan(log, now):
             continue
         picks.sort(key=lambda r: -(chance(r, r["daily"]) - float(r["daily_cost"])))
         text = "\n".join([f"**Picks for {d:%A}, {d:%b} {d.day}**", "", *pick_lines(picks), "", f"-# ¢ means cents: 76¢ is $0.76 for one contract, and it pays $1 if it wins. Prices are from when the picks locked and they move, so check before you buy. {NOTE}"])
-        out.append((f"{d}-picks", "DISCORD_PICKS", text, *picks_card(d, picks)))
+        out.append((f"{d}-picks", "DISCORD_PICKS", LOOK["g"][0], text, *picks_card(d, picks)))
         flip = tossup(rows, {r["city"] for r in picks})
         if flip:
-            out.append((f"{d}-tossup", "DISCORD_TOSSUP", f"**Free toss-up for {d:%A}, {d:%b} {d.day}**", *tossup_card(d, flip)))
+            out.append((f"{d}-tossup", "DISCORD_TOSSUP", LOOK["t"][0], f"**Free toss-up for {d:%A}, {d:%b} {d.day}**", *tossup_card(d, flip)))
     return out
 
 
@@ -335,12 +339,12 @@ def main():
         fix = json.loads(FIX.read_text())
     except (OSError, ValueError):
         fix = {}
-    for key, channel, text, markup, height in plan(log, now):
+    for key, channel, color, text, markup, height in plan(log, now):
         tag = ("test:" if testing else "") + key
         url = testing or os.environ.get(channel)
         if key in fix and url and not dry:                 # change a card that already went out, in place
             try:
-                send(url, text, picture(markup, height, folder / f"{key}.png"), edit=fix.pop(key))
+                send(url, text, picture(markup, height, folder / f"{key}.png"), edit=fix.pop(key), color=color)
                 FIX.write_text(json.dumps(fix, indent=0))
                 print("Updated", key)
             except Exception as problem:
@@ -355,7 +359,7 @@ def main():
         try:
             image = picture(markup, height, folder / f"{key}.png")
             if not dry:
-                send(url, text, image)
+                send(url, text, image, color=color)
                 sent = (sent + [tag])[-60:]
                 STATE.write_text(json.dumps(sent, indent=0))
             print("Drew" if dry else "Posted", key)
