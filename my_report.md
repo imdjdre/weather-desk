@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Monday, Dec 21 at 08:32 AM Eastern
+Updated Monday, Dec 21 at 09:01 AM Eastern
 
 ## Wins and losses
 
@@ -11,7 +11,7 @@ Updated Monday, Dec 21 at 08:32 AM Eastern
 | Hidden practice bets | 62 | 22 | -$1.63 |
 | Test replay of 59 old nights (not your record) | 0 | 2 | -$1.31 |
 
-Average miss: 1.82° before learning, 1.83° after. Corrections are on.
+Average miss: 1.83° before learning, 1.84° after. Corrections are on.
 
 ## When to release
 
@@ -19,11 +19,11 @@ Past nights replayed at five times of day, betting our way at Kalshi's real pric
 
 | Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
 |---|---|---|---|---|
-| 11 AM the day before | 412 of 1144 | 601 of 1144 | 120 of 180 | -4.3% |
-| 3 PM the day before | 412 of 1144 | 621 of 1144 | 114 of 187 | -12.3% |
-| 9 PM the day before | 424 of 1164 | 652 of 1164 | 125 of 193 | -6.6% |
-| 8 AM that day | 451 of 1164 | 704 of 1164 | 99 of 155 | -7.8% |
-| 11 AM that day | 426 of 1144 | 725 of 1144 | 86 of 141 | -12.3% |
+| 11 AM the day before | 414 of 1150 | 603 of 1150 | 120 of 180 | -4.3% |
+| 3 PM the day before | 414 of 1150 | 623 of 1150 | 114 of 187 | -12.3% |
+| 9 PM the day before | 425 of 1170 | 654 of 1170 | 125 of 193 | -6.6% |
+| 8 AM that day | 452 of 1170 | 706 of 1170 | 100 of 156 | -7.4% |
+| 11 AM that day | 428 of 1150 | 727 of 1150 | 86 of 141 | -12.3% |
 
 It trusts its own odds 9% at night and 8% during the day. The rest goes to the bettors. It started at 50%.
 
@@ -75,12 +75,13 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 11 PM (night before) | - | 20 of 20 |
 | 12 AM | - | 19 of 20 |
 | 1 AM | - | 18 of 20 |
-| 2 AM | - | 16 of 18 |
-| 3 AM | - | 17 of 18 |
-| 4 AM | - | 13 of 16 |
-| 5 AM | - | 12 of 15 |
-| 6 AM | - | 11 of 12 |
-| 7 AM | - | 5 of 5 |
+| 2 AM | - | 18 of 20 |
+| 3 AM | - | 19 of 20 |
+| 4 AM | - | 16 of 20 |
+| 5 AM | - | 14 of 17 |
+| 6 AM | - | 14 of 16 |
+| 7 AM | - | 10 of 10 |
+| 8 AM | - | 3 of 3 |
 
 ## Best time to bet
 
