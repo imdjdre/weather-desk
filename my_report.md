@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Tuesday, Dec 22 at 01:31 AM Eastern
+Updated Tuesday, Dec 22 at 01:35 AM Eastern
 
 ## Wins and losses
 
@@ -52,7 +52,7 @@ Every hour we guess each city's high without showing it, then grade it once the 
 | Las Vegas | 15 | 2 | 0.4° | -0.1° |
 | Los Angeles | 16 | 2 | 1.1° | +0.2° |
 | Miami | 19 | 3 | 1.2° | +0.0° |
-| Minneapolis | 18 | 4 | 1.1° | +0.2° |
+| Minneapolis | 18 | 4 | 1.2° | +0.3° |
 | New Orleans | 18 | 4 | 1.2° | -0.1° |
 | New York | 19 | 3 | 0.8° | +0.2° |
 | Oklahoma City | 18 | 4 | 1.7° | +0.5° |
