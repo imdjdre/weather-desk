@@ -144,17 +144,28 @@ def quote(m):
     return float(m["yes_bid_dollars"] or 0), float(m["yes_ask_dollars"] or 0)
 
 
+KEPT = {}                        # finished minutes already seen, so one bad answer from Coinbase doesn't leave a hole
+
+
 def closes(product, now, minutes):
     """One price a minute, newest last. The newest is the live price, because Coinbase posts a finished minute late."""
     mark = int(now // 60) * 60
-    ended = {c[0] + 60: c[4] for c in get(f"{product}/candles?granularity=60")}
-    if not any(t in ended for t in (mark, mark - 60, mark - 120, mark - 180)):
+    ended = KEPT.setdefault(product, {})
+    try:
+        ended.update({c[0] + 60: c[4] for c in get(f"{product}/candles?granularity=60") if c[0] + 60 < mark})
+    except Exception as problem:
+        print(f"Coinbase minutes: {type(problem).__name__}, using the ones we have", flush=True)
+    live = float(get(f"{product}/ticker")["price"])
+    ended[mark] = live
+    if not any(t in ended for t in (mark - 60, mark - 120, mark - 180)):
         raise ValueError("Coinbase's recent minutes are missing")
     out, last = [], None
     for t in range(mark - 60 * (minutes + 5), mark, 60):       # a minute with no price keeps the one before
         last = ended.get(t, last)
         out.append(last)
-    out = out[-minutes:] + [float(get(f"{product}/ticker")["price"])]
+    out = out[-minutes:] + [live]
+    for t in [t for t in ended if t < mark - 6 * 3600]:
+        del ended[t]
     if out[0] is None:
         raise ValueError("Coinbase's older minutes are missing")
     return out

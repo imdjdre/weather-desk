@@ -32,6 +32,7 @@ jobs:
           git config --global user.name "weather-desk"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
       - name: Get the page's numbers branch ready
+        if: false          # turned on once dre says the page can go online
         run: |
           mkdir "$RUNNER_TEMP/feed" && cd "$RUNNER_TEMP/feed"
           git init -q -b btc15-live
