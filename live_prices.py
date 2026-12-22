@@ -206,6 +206,15 @@ def main():
                     print(f"Couldn't redraw the alert: {type(problem).__name__}", flush=True)
     except Exception:
         pass
+    try:                                   # cards someone deleted by mistake: send each once more, gray, quietly
+        for a in json.loads((Path(__file__).resolve().parent / "discord_resend.json").read_text()):
+            if channel() and not warned.get("resent:" + key_of(a)):
+                discord_post.resend_gone(channel(), a)
+                warned["resent:" + key_of(a)] = True
+    except OSError:
+        pass
+    except Exception as problem:
+        print(f"Couldn't resend a card: {type(problem).__name__}", flush=True)
     no_prices = 0
     while time.time() < stop:
         began = time.time()

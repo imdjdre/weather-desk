@@ -251,6 +251,18 @@ def end_alert(url, a, ended):
     send(url, f"**Deal gone: {a['city']}**. This is no longer our best price, so skip it.", draw(markup), edit=a["message"], color="#8b939d")
 
 
+def resend_gone(url, a):
+    """A gray card for a deal that already ended, when its end time wasn't kept: shows when it was spotted, no ping."""
+    markup, _ = alert_card(a, datetime.fromisoformat(a["since"]))
+    seen = datetime.fromisoformat(a["since"]).astimezone(ZoneInfo("America/New_York"))
+    markup = re.sub(r"Ended <em>[^<]*</em>", f"{seen:%A, %b} {seen.day}", markup)
+    markup = re.sub(r"Lasted \d+ minutes?\. ", "", markup)
+    word = "Yes" if a["side"] == "YES" else "No"
+    when = f"{seen:%I:%M %p}".lstrip("0")
+    return send(url, f"**Deal gone: {a['city']}**. {word} on {a['range']} at {a['cost'] * 100:.0f}¢ was our best price from {when} ET. It's gone now, so skip it.",
+                draw(markup), color="#8b939d")
+
+
 def draw(markup):
     """The card, or nothing if it can't be drawn: an alert without a picture beats no alert."""
     try:
