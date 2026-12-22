@@ -1,0 +1,35 @@
+name: Bitcoin test (hidden)
+
+# Paper test, separate from the weather site: its own machine, its own branch, no secrets.
+# One run is 30 turns of about 5.7 hours, one after another (about a week), then it stops by itself.
+# To stop it sooner: Actions > Bitcoin test (hidden) > Cancel run.
+on:
+  push:
+    branches: [claude/project-thread-u0p2zl]
+    paths: [btc15/tracker.py, .github/workflows/btc15.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: btc15
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        turn: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: claude/project-thread-u0p2zl
+      - run: |
+          git config user.name "weather-desk"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Watch the 15-minute markets
+        run: python3 -u btc15/tracker.py
