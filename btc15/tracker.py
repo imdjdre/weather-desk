@@ -222,7 +222,7 @@ def minute_mark(close, minute, spot, gap, per_second, done):
 def main():
     DATA.mkdir(exist_ok=True)
     stop = time.time() + float(sys.argv[1] if len(sys.argv) > 1 else RUN_FOR)
-    ticks, handled, saved = deque(maxlen=120), None, time.time()
+    ticks, handled, saved = deque(maxlen=120), None, 0      # 0: save soon after starting, so a broken start shows early
     done = {(r["ticker"], r["rule"]) for r in read(PICKS)}
     gap, per_second, window = {"ours": None, "shift": None}, None, None
     while True:
