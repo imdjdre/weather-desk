@@ -251,6 +251,10 @@ def post_alert(url, a, ping=True, edit=None, starter=False):
     word = "Yes" if a["side"] == "YES" else "No"
     # @everyone only reaches people who can see the channel, so in a Pro-only channel that means Pro members
     text = ("@everyone " if ping else "") + f"**Best price right now: {a['city']}**, {word} on {a['range']} at {a['cost'] * 100:.0f}¢. Over {top}¢, skip it. If this card turns gray, the deal is gone."
+    try:                                                   # Discord shows this in each member's own time zone
+        text += f" Spotted <t:{int(datetime.fromisoformat(a['since']).timestamp())}:t>."
+    except (KeyError, TypeError, ValueError):
+        pass
     if a.get("event"):
         text += f" [Open on Kalshi](<{market(a['event'])}>)"
     if starter:                                            # Starter's one alert of the day
@@ -261,9 +265,10 @@ def post_alert(url, a, ping=True, edit=None, starter=False):
 
 def end_alert(url, a, ended, starter=False):
     markup, _ = alert_card(a, ended)
-    text = f"**Deal gone: {a['city']}**. This is no longer our best price, so skip it."
+    stamp = f" Ended <t:{int(ended.timestamp())}:t>."     # in each member's own time zone
+    text = f"**Deal gone: {a['city']}**. This is no longer our best price, so skip it." + stamp
     if starter:
-        markup, text = starter_look(markup), f"**Freebie gone: {a['city']}**. This deal has ended, so skip it.\n{STARTER_NOTE}"
+        markup, text = starter_look(markup), f"**Freebie gone: {a['city']}**. This deal has ended, so skip it.{stamp}\n{STARTER_NOTE}"
     send(url, text, draw(markup), edit=a["message"], color="#8b939d")
 
 

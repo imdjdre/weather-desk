@@ -159,7 +159,9 @@ def finish(spot):
             print(f"Couldn't mark the alert gone: {type(problem).__name__}", flush=True)
 
 
-STARTER_ODDS, STARTER_SURE = 0.5, 15     # each new purple has a 1 in 2 chance to be Starter's; from 3 PM ET the next one is taken for sure
+# Starter's freebie only goes out 10 AM to 11 PM Eastern (7 AM to 8 PM Pacific), so it lands while the whole US is awake.
+# Purples mostly come 8 to 11 PM Eastern, after picks lock: each one has a 1 in 2 chance, and from 9 PM the next one is taken for sure.
+STARTER_ODDS, STARTER_SURE, STARTER_HOURS = 0.5, 21, (10, 23)
 
 
 def starter_channel():
@@ -170,7 +172,7 @@ def starter_pick(spot, starter):
     """Starter's one purple a day, picked at random from the purples as they come. Never touches Pro: any error stays here."""
     try:
         url, now = starter_channel(), datetime.now(timezone.utc).astimezone(discord_post.ZoneInfo("America/New_York"))
-        if not url or starter.get("day") == now.date().isoformat():
+        if not url or starter.get("day") == now.date().isoformat() or not STARTER_HOURS[0] <= now.hour < STARTER_HOURS[1]:
             return
         if now.hour < STARTER_SURE and random.random() >= STARTER_ODDS:
             return
