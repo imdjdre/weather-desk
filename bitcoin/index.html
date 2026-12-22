@@ -10,13 +10,14 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,300..800&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--ink:#f3f6f7;--dim:#b4bac4;--up:#4fe08d;--down:#ff7a68;--great:#b48bff;--c:#8b939d}
+:root{color-scheme:dark;--ink:#f3f6f7;--dim:#b4bac4;--up:#4fe08d;--down:#ff5a48;--purple:#a974ff;--c:#8b939d}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:#07080a;color:var(--ink);font:400 16px/1.45 Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums;min-height:100vh}
 body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(90vmax 60vmax at 50% -20%,color-mix(in srgb,var(--c) 34%,#0000),#0000)}
-body.up{--c:var(--up)}body.down{--c:var(--down)}body.great{--c:var(--great)}
+body.up{--c:var(--up)}body.down{--c:var(--down)}body.purple{--c:var(--purple)}
 h1,h2,p{margin:0}.w{max-width:760px;margin:auto;padding:0 16px 48px}
 nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:20px 0 26px}
+h2 span{white-space:nowrap}
 nav b{display:flex;align-items:center;gap:10px;font-weight:800;font-stretch:116%;font-size:19px;white-space:nowrap}
 nav span{border:1px solid #ffffff3d;border-radius:99px;padding:7px 13px;font-size:13.5px;font-weight:600;white-space:nowrap}
 .g1{stop-color:#d3b8ff}.g2{stop-color:#a974ff}.g3{stop-color:#6d35e0}
@@ -33,11 +34,11 @@ header p{margin-top:8px;color:var(--dim)}header p b{color:var(--ink)}
 .two strong{display:block;font-size:clamp(32px,9vw,44px);font-weight:700;line-height:1.15;color:color-mix(in srgb,var(--c) 72%,#fff)}
 .when{border-top:1px solid #ffffff1c;padding-top:16px}.when b{display:block;font-size:19px;line-height:1.3}.when p{color:var(--dim);margin-top:3px}
 .go{display:block;margin-top:16px;padding:14px;border-radius:99px;text-align:center;font-weight:700;text-decoration:none;color:var(--ink);border:1px solid #ffffff4a}
-.great .go{background:var(--c);color:#08090b;border-color:#0000}.go:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.purple .go{background:var(--c);color:#08090b;border-color:#0000}.go:focus-visible{outline:2px solid #fff;outline-offset:3px}
 h2{font-size:18px;font-weight:700;display:flex;justify-content:space-between;gap:12px}h2 span{font-weight:500;font-size:14.5px;color:var(--dim)}
 #line{display:block;width:100%;height:130px;margin-top:12px;overflow:visible}.ax{fill:var(--dim);font-size:12.5px}
 ul{list-style:none;margin:10px 0 0;padding:0}li b{white-space:nowrap}li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid #ffffff14}
-.dim{color:var(--dim)}.win{color:var(--up)}.lose{color:var(--down)}.note{font-size:14.5px;color:var(--dim);line-height:1.5;padding:4px 6px}
+.dim{color:var(--dim)}.win{color:var(--up)}.lose{color:var(--down)}.pur{color:#c3a0ff}.note{font-size:14.5px;color:var(--dim);line-height:1.5;padding:4px 6px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -54,7 +55,8 @@ ul{list-style:none;margin:10px 0 0;padding:0}li b{white-space:nowrap}li{display:
 <a class="go" href="https://kalshi.com/markets/kxbtc15m" target="_blank" rel="noopener">See It On Kalshi</a>
 </section>
 <section class="card plain" id="trail" hidden><h2>Minute By Minute <span>Above The Line Is Up</span></h2><svg id="line" viewBox="0 0 600 130" preserveAspectRatio="none" role="img"></svg></section>
-<section class="card plain"><h2>Great Buys So Far <span id="sum"></span></h2><ul id="last"></ul></section>
+<section class="card plain"><h2>Purple Picks <span id="sum"></span></h2><ul id="last"></ul></section>
+<p class="note"><b class="win">Green</b> Means Leaning Up. <b class="lose">Red</b> Means Leaning Down. <b class="pur">Purple</b> Means The Same As On Weather: 70% Or More To Win, At A Price That Still Pays.</p>
 <p class="note">This Is A Test With $10 Pretend Bets. It Hasn't Been Proven To Make Money, So Don't Bet Real Money On It. Each Market Lasts 15 Minutes, And The Read Updates Every Minute. Bitcoin's Price Here Comes From Coinbase. Kalshi Uses Its Own Index To Decide Who Wins.</p>
 </main>
 </div>
@@ -85,22 +87,22 @@ function draw(){
   $('clock').innerHTML=`${time(close-900)} To ${time(close)} · Ends In <b>${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}</b>`;
   $('now').textContent=spot&&Date.now()-spotAt<3e4?usd(spot+(same&&D.shift||0)):'...';
   $('target').textContent=same?usd(D.target):'Set In A Moment';
-  const read=same&&fresh&&D.up!=null,cls=document.body.classList;cls.remove('up','down','great');
+  const read=same&&fresh&&D.up!=null,cls=document.body.classList;cls.remove('up','down','purple');
   $('two').hidden=!read;$('when').hidden=true;
   if(off){$('say').textContent='The Tracker Is Paused';$('why').textContent=`Last Read Was ${new Date(D.at*1e3).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}.`}
   else if(!read){$('say').textContent=left<=120?'This One Is Almost Over':'Getting The Latest Read';$('why').textContent=left<=120?`The Next Market Starts At ${time(close)}.`:'A New Read Comes In Every Minute.'}
   else{
-    const g=D.great,side=g||(D.up>=.5?'YES':'NO'),p=side==='YES'?D.up:1-D.up,k=(D.bid+D.ask)/2,kp=side==='YES'?k:1-k,cost=side==='YES'?D.ask:1-D.bid,b=D.below&&D.below[side],
-      late=left<=120,from=close-300,to=close-120;
-    cls.add(g&&!late?'great':side==='YES'?'up':'down');
-    $('say').innerHTML=late?`Leaning <i>${WORD[side]}</i>`:g?`Great Buy: <i>${WORD[side]}</i> At ${cents(cost)}`:Math.abs(D.up-.5)<.05?'Could Go Either Way':`Leaning <i>${WORD[side]}</i>`;
-    $('why').textContent=g&&!late?p<.5?`${WORD[side]} Will Probably Lose, But $10 Gets Back ${usd(10/(cost+.07*cost*(1-cost)))} If It Hits.`:`$10 Gets Back ${usd(10/(cost+.07*cost*(1-cost)))} If It Wins.`:`As Of ${time(D.at)}.`;
+    const g=D.purple,side=g||(D.up>=.5?'YES':'NO'),p=side==='YES'?D.up:1-D.up,k=(D.bid+D.ask)/2,kp=side==='YES'?k:1-k,cost=side==='YES'?D.ask:1-D.bid,b=D.below&&D.below[side],
+      late=left<=120,from=close-720,to=close-420;
+    cls.add(g&&!late?'purple':side==='YES'?'up':'down');
+    $('say').innerHTML=late?`Leaning <i>${WORD[side]}</i>`:g?`Bet <i>${WORD[side]}</i> At ${cents(cost)}`:Math.abs(D.up-.5)<.05?'Could Go Either Way':`Leaning <i>${WORD[side]}</i>`;
+    $('why').textContent=g&&!late?`$10 Gets Back ${usd(10/(cost+.07*cost*(1-cost)))} If It Wins. Prices Move Fast.`:`As Of ${time(D.at)}.`;
     $('ours').textContent=pct(p);$('oursay').textContent='To End '+WORD[side];$('kal').textContent=pct(kp);$('cost').textContent='Costs '+cents(cost);
     $('when').hidden=false;
     if(late){$('wb').textContent='Too Late To Bet This One';$('wp').textContent=`The Next Market Starts At ${time(close)}.`}
     else if(g){$('wb').textContent='Time To Bet: Now';$('wp').textContent=b?`Only At ${b}¢ Or Less. Test Pick, Pretend Money.`:'Test Pick, Pretend Money.'}
-    else{$('wb').textContent=now<from?`Best Time To Look: ${time(from)} To ${time(to)}`:`Best Time To Look: Now Until ${time(to)}`;
-      $('wp').textContent=(b?`Wait For ${WORD[side]} At ${b}¢ Or Less. `:'No Good Price Right Now. ')+'Most Great Buys Show Up In This Window.'}
+    else{$('wb').textContent=now<from?`Best Time To Look: ${time(from)} To ${time(to)}`:now<to?`Best Time To Look: Now Until ${time(to)}`:'Most Purple Picks Have Passed';
+      $('wp').textContent=(p<.7?'Not Likely Enough Yet. ':b?`Wait For ${WORD[side]} At ${b}¢ Or Less. `:'The Price Is Too High. ')+(now<to?'Purple Picks Usually Show Up In This Window.':`The Next Market Starts At ${time(close)}.`)}
   }
   const T=same?D.trail:[];$('trail').hidden=T.length<2;
   if(T.length>1){
@@ -110,7 +112,7 @@ function draw(){
   }
   if(D){const r=D.record;
     $('sum').textContent=r.bets?`${r.won} Of ${r.bets} Won · ${r.profit<0?'-':'+'}$${Math.abs(r.profit).toFixed(2)}`:'None Finished Yet';
-    $('last').innerHTML=r.last.slice().reverse().map(b=>`<li><span>${WORD[b.side]} At ${cents(b.price)} <span class="dim">· ${new Date(b.close*1e3).toLocaleDateString('en-US',{month:'short',day:'numeric'})}, ${time(b.close)}</span></span><b class="${b.won?'win':'lose'}">${b.won?'Won':'Lost'} ${b.profit<0?'-':'+'}$${Math.abs(b.profit).toFixed(2)}</b></li>`).join('');
+    $('last').innerHTML=r.last.slice().reverse().map(b=>`<li><span>${WORD[b.side]} At ${cents(b.price)} <span class="dim">· ${new Date(b.close*1e3).toLocaleDateString('en-US',{month:'short',day:'numeric'})}, ${time(b.close).replace(" ","")}</span></span><b class="${b.won?'win':'lose'}">${b.won?'Won':'Lost'} ${b.profit<0?'-':'+'}$${Math.abs(b.profit).toFixed(2)}</b></li>`).join('');
   }
 }
 load();price();setInterval(load,3e3);setInterval(price,5e3);setInterval(draw,1e3);

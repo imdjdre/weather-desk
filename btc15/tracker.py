@@ -24,7 +24,9 @@ SURE = (0.97, 0.995)             # "sure": the leader once it costs this much
 LEADER_MINUTE = 10               # "leader": whoever is ahead at minute 10. The plain comparison
 GREAT = 0.06                     # "great": the studied chance, averaged with Kalshi's, beats the price by 6 cents after the fee
 GREAT_FROM = 0.10                # and it costs at least 10 cents: cheaper long shots lost money in the replay
-RULES = {"great": "Great buy candidate (studied chance)",
+PURPLE = (0.70, 0.97)            # "purple": the weather site's own rule. A likely winner whose price still pays after the fee
+RULES = {"purple": "Purple pick (same rule as weather)",
+         "great": "Big disagreement (often a long shot)",
          "value": "Value (our chance beats the price)",
          "sure": "Near-sure leader (97¢+)",
          "leader": "Whoever leads at minute 10"}
@@ -83,11 +85,20 @@ def is_great(cost, studied, middle):
     return side if edge > GREAT and cost[side] >= GREAT_FROM else None
 
 
-def buy_below(chance):
-    """The highest price, in cents, that would make a side a great buy. None if that is under the cheapest we'd take."""
-    for k in range(99, round(GREAT_FROM * 100) - 1, -1):
+def is_purple(cost, studied, middle):
+    """The likelier side, if it's 70 to 97% likely and still pays at this price. Otherwise None."""
+    up = (studied + middle) / 2
+    side, chance = ("YES", up) if up >= 0.5 else ("NO", 1 - up)
+    c = cost[side]
+    return side if PURPLE[0] <= chance < PURPLE[1] and chance - c - FEE * c * (1 - c) > 0 else None
+
+
+def buy_below(studied):
+    """The highest price, in cents, that would make a side purple. None if no price would."""
+    for k in range(98, 0, -1):
         c = k / 100
-        if (chance + c) / 2 - c - FEE * c * (1 - c) > GREAT:
+        chance = (studied + c) / 2
+        if PURPLE[0] <= chance < PURPLE[1] and chance - c - FEE * c * (1 - c) > 0:
             return k
     return None
 
@@ -107,6 +118,9 @@ def rules_now(minute, bid, ask, chance, studied=None):
         side = is_great(cost, studied, (bid + ask) / 2)
         if side:
             out["great"] = side
+        side = is_purple(cost, studied, (bid + ask) / 2)
+        if side:
+            out["purple"] = side
     if SURE[0] <= cost[leader] <= SURE[1]:
         out["sure"] = leader
     if minute == LEADER_MINUTE:
@@ -255,16 +269,16 @@ def show(close, minute, target, bid, ask, shift, studied, trail):
     """Send this minute to the page. Each minute gets its own file name, because GitHub holds on to a repeated one for 5 minutes."""
     if not PAGE:
         return
-    rows = [r for r in read(PICKS) if r["rule"] == "great"]
+    rows = [r for r in read(PICKS) if r["rule"] == "purple"]
     graded = [r for r in rows if r["result"]]
     up = None if studied is None else (studied + (bid + ask) / 2) / 2
     if up is not None:
         trail.append([minute, round(up, 3)])
-    great = None
+    purple = None
     if studied is not None and 0 < bid < ask < 1:
-        great = is_great({"YES": ask, "NO": 1 - bid}, studied, (bid + ask) / 2)
+        purple = is_purple({"YES": ask, "NO": 1 - bid}, studied, (bid + ask) / 2)
     now = int(time.time())
-    data = dict(at=now, close=close, minute=minute, target=target, shift=shift, bid=bid, ask=ask, up=up and round(up, 4), great=great, trail=trail,
+    data = dict(at=now, close=close, minute=minute, target=target, shift=shift, bid=bid, ask=ask, up=up and round(up, 4), purple=purple, trail=trail,
                 below=None if studied is None else {"YES": buy_below(studied), "NO": buy_below(1 - studied)},
                 record=dict(bets=len(graded), won=sum(r["side"] == r["result"] for r in graded), profit=round(sum(float(r["profit"]) for r in graded), 2),
                             last=[dict(close=int(r["close"]), side=r["side"], price=float(r["price"]), won=r["side"] == r["result"], profit=float(r["profit"]))
@@ -312,7 +326,7 @@ def minute_mark(close, minute, spot, gap, prices, done):
             continue
         n = int(STAKE / (price + FEE * price * (1 - price)))
         size = float(m.get("yes_ask_size_fp" if side == "YES" else "yes_bid_size_fp") or 0)
-        ours = studied if rule == "great" else chance
+        ours = studied if rule in ("great", "purple") else chance
         done.add((m["ticker"], rule))
         add(PICKS, PICK_COLS, dict(ticker=m["ticker"], close=close, rule=rule, minute=minute, side=side,
                                    seen=round(ask if side == "YES" else 1 - bid, 4), price=price, size=size,
