@@ -265,10 +265,12 @@ def send(url, text, image, ping=False, edit=None, role=None, color=None):
     note = {"content": text, "allowed_mentions": {"parse": ["everyone"] if ping else []}}
     if color and image:
         note["embeds"] = [{"color": int(color.lstrip("#"), 16), "image": {"url": "attachment://high-caller.png"}}]
+    elif edit and image:
+        note["embeds"] = []                                # a plain picture: take away any color box from before
     if role:                                               # ping only the people who took this role
         note["allowed_mentions"]["roles"] = [role]
-    if edit and image:
-        note["attachments"] = []                           # swap the old picture for the new one
+    if image:                                              # the new picture is files[0]; on an edit this also drops the old one
+        note["attachments"] = [{"id": 0, "filename": "high-caller.png"}]
     if edit:
         url = f"{url}/messages/{edit}"
     else:
@@ -284,9 +286,17 @@ def send(url, text, image, ping=False, edit=None, role=None, color=None):
         if reply.status not in (200, 204):
             raise RuntimeError(f"Discord answered {reply.status}")
         try:
-            return json.load(reply).get("id")
+            sent = json.load(reply)
         except ValueError:
             return None
+    if color and image:                                    # make sure the card really shows inside the color box
+        shown = (sent.get("embeds") or [{}])[0].get("image") or {}
+        if shown.get("width"):
+            print("Card picture shows in the color box", flush=True)
+        else:
+            print(f"Card picture missing from the color box ({sorted(shown)}), sending it without the box", flush=True)
+            return send(url.split("?")[0].split("/messages/")[0], text, image, edit=sent.get("id") or edit)
+    return sent.get("id")
 
 
 def plan(log, now):

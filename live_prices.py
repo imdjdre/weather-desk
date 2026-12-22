@@ -198,6 +198,12 @@ def main():
         for s_ in spots.values():
             if channel() and not s_.get("message"):     # the site shows this one but Discord doesn't: catch up once, quietly
                 alert(s_, told, cards, ping=False)
+            elif channel() and s_.get("drawn") != 2:     # redraw a card sent before the color box worked, quietly, once
+                try:
+                    discord_post.post_alert(channel(), s_, ping=False, edit=s_["message"])
+                    s_["drawn"] = 2
+                except Exception as problem:
+                    print(f"Couldn't redraw the alert: {type(problem).__name__}", flush=True)
     except Exception:
         pass
     no_prices = 0
@@ -236,7 +242,7 @@ def main():
                 if k in spots:
                     spots[k].update(cost=b["cost"], now=b["now"], event=b["event"])
                 else:
-                    spots[k] = dict(b, since=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                    spots[k] = dict(b, since=datetime.now(timezone.utc).isoformat(timespec="seconds"), drawn=2)
                     alert(spots[k], told, cards, ping=i == 0)
             spot = spots[keys[0]] if keys else None
         if got and (got != last or (spot or {}).get("city") != (last_spot or {}).get("city") or cards != last_cards or sorted(spots) != sorted(last_spots)):
