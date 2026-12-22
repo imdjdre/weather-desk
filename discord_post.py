@@ -255,10 +255,11 @@ def end_alert(url, a, ended):
 
 def unbox(names):
     """Take the empty color box off posts sent with one, so the picture they already carry shows on its own. No new post, no ping."""
+    gone = []
     try:
         todo = json.loads(UNBOX.read_text())
     except (OSError, ValueError):
-        return
+        return gone
     for name in names:
         url = os.environ.get(name)
         for mid in list(todo.get(name, [])) if url else []:
@@ -273,12 +274,14 @@ def unbox(names):
                 print(f"Couldn't take the box off a post: {problem.code}", flush=True)
                 if problem.code == 404:                    # deleted already
                     todo[name].remove(mid)
+                    gone.append(mid)
             except Exception as problem:
                 print(f"Couldn't take the box off a post: {type(problem).__name__}", flush=True)
     try:
         UNBOX.write_text(json.dumps(todo, indent=0))
     except OSError:
         pass
+    return gone
 
 
 def resend_gone(url, a):
@@ -389,7 +392,15 @@ def main():
     folder, failed = HERE / "discord_out", False
     folder.mkdir(exist_ok=True)
     if not dry:
-        unbox(["DISCORD_PICKS", "DISCORD_TOSSUP", "DISCORD_RESULTS"])
+        gone = unbox(["DISCORD_PICKS", "DISCORD_TOSSUP", "DISCORD_RESULTS"])
+        try:
+            ids = json.loads(IDS.read_text())
+        except (OSError, ValueError):
+            ids = {}
+        deleted = {k for k, v in ids.items() if v in gone}      # someone deleted a broken one: send it once more
+        sent = [k for k in sent if k not in deleted]
+        if deleted:
+            print("Sending again:", ", ".join(sorted(deleted)))
     try:
         fix = json.loads(FIX.read_text())
     except (OSError, ValueError):
