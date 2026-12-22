@@ -344,7 +344,8 @@ def send(url, text, image, ping=False, edit=None, role=None, color=None):
             return send(url.split("?")[0].split("/messages/")[0], text, image, edit=sent.get("id") or edit)
     if image and not BOX:
         pics = [x for x in sent.get("attachments") or [] if x.get("width")]
-        print(f"Picture attached: {len(pics)} ({', '.join(f'{x.get('width')}x{x.get('height')}' for x in pics)})", flush=True)
+        sizes = ", ".join(f"{x.get('width')}x{x.get('height')}" for x in pics)
+        print(f"Picture attached: {len(pics)} ({sizes})", flush=True)
     return sent.get("id")
 
 
