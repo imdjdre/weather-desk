@@ -206,11 +206,13 @@ def main():
                     print(f"Couldn't redraw the alert: {type(problem).__name__}", flush=True)
     except Exception:
         pass
+    if channel():
+        discord_post.unbox(["DISCORD_UPDATES" if os.environ.get("DISCORD_UPDATES") else "DISCORD_ALERTS"])
     try:                                   # cards someone deleted by mistake: send each once more, gray, quietly
         for a in json.loads((Path(__file__).resolve().parent / "discord_resend.json").read_text()):
-            if channel() and not warned.get("resent:" + key_of(a)):
+            if channel() and not warned.get("resent2:" + key_of(a)):
                 discord_post.resend_gone(channel(), a)
-                warned["resent:" + key_of(a)] = True
+                warned["resent2:" + key_of(a)] = True
     except OSError:
         pass
     except Exception as problem:

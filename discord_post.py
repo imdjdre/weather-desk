@@ -19,6 +19,8 @@ from zoneinfo import ZoneInfo
 HERE = Path(__file__).resolve().parent
 ART, STATE = HERE / "discord", HERE / "discord_state.json"
 IDS = HERE / "discord_ids.json"                # the message id of each card sent
+BOX = False       # the color strip box: Discord left the picture out of it (Dec 21), so cards go out as plain pictures
+UNBOX = HERE / "discord_unbox.json"        # {"DISCORD_PICKS": [message ids]}: posts sent in a color box, shown as their plain picture instead
 FIX = HERE / "discord_fix.json"            # {"2026-12-19-results": "<message id>"}: redraw a card already sent, then forget it
 RECORD_FROM = date(2026, 12, 18)
 INVITE = "discord.gg/R3kMxfEZNG"
@@ -251,6 +253,34 @@ def end_alert(url, a, ended):
     send(url, f"**Deal gone: {a['city']}**. This is no longer our best price, so skip it.", draw(markup), edit=a["message"], color="#8b939d")
 
 
+def unbox(names):
+    """Take the empty color box off posts sent with one, so the picture they already carry shows on its own. No new post, no ping."""
+    try:
+        todo = json.loads(UNBOX.read_text())
+    except (OSError, ValueError):
+        return
+    for name in names:
+        url = os.environ.get(name)
+        for mid in list(todo.get(name, [])) if url else []:
+            try:
+                body = json.dumps({"embeds": []}).encode()
+                req = urllib.request.Request(f"{url}/messages/{mid}", data=body, method="PATCH", headers={"Content-Type": "application/json", "User-Agent": "HighCaller/1.0"})
+                with urllib.request.urlopen(req, timeout=30) as reply:
+                    shown = json.load(reply).get("attachments") or []
+                print(f"Took the box off a post: {len(shown)} picture(s) now show", flush=True)
+                todo[name].remove(mid)
+            except urllib.error.HTTPError as problem:
+                print(f"Couldn't take the box off a post: {problem.code}", flush=True)
+                if problem.code == 404:                    # deleted already
+                    todo[name].remove(mid)
+            except Exception as problem:
+                print(f"Couldn't take the box off a post: {type(problem).__name__}", flush=True)
+    try:
+        UNBOX.write_text(json.dumps(todo, indent=0))
+    except OSError:
+        pass
+
+
 def resend_gone(url, a):
     """A gray card for a deal that already ended, when its end time wasn't kept: shows when it was spotted, no ping."""
     markup, _ = alert_card(a, datetime.fromisoformat(a["since"]))
@@ -276,9 +306,9 @@ def send(url, text, image, ping=False, edit=None, role=None, color=None):
     """Posts a message, or changes one already sent (edit = its id). Returns the message id.
     color: the card's main color, drawn as a strip down the post's left edge (the card sits inside a Discord embed)."""
     note = {"content": text, "allowed_mentions": {"parse": ["everyone"] if ping else []}}
-    if color and image:
+    if BOX and color and image:
         note["embeds"] = [{"color": int(color.lstrip("#"), 16), "image": {"url": "attachment://high-caller.png"}}]
-    elif edit and image:
+    elif edit:
         note["embeds"] = []                                # a plain picture: take away any color box from before
     if role:                                               # ping only the people who took this role
         note["allowed_mentions"]["roles"] = [role]
@@ -302,7 +332,7 @@ def send(url, text, image, ping=False, edit=None, role=None, color=None):
             sent = json.load(reply)
         except ValueError:
             return None
-    if color and image:                                    # make sure the card really shows inside the color box
+    if BOX and color and image:                            # make sure the card really shows inside the color box
         shown = (sent.get("embeds") or [{}])[0].get("image") or {}
         if shown.get("width"):
             print("Card picture shows in the color box", flush=True)
@@ -358,6 +388,8 @@ def main():
         sent = []
     folder, failed = HERE / "discord_out", False
     folder.mkdir(exist_ok=True)
+    if not dry:
+        unbox(["DISCORD_PICKS", "DISCORD_TOSSUP", "DISCORD_RESULTS"])
     try:
         fix = json.loads(FIX.read_text())
     except (OSError, ValueError):
