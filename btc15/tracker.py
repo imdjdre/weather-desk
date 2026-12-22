@@ -224,7 +224,7 @@ def main():
     stop = time.time() + float(sys.argv[1] if len(sys.argv) > 1 else RUN_FOR)
     ticks, handled, saved = deque(maxlen=120), None, 0      # 0: save soon after starting, so a broken start shows early
     done = {(r["ticker"], r["rule"]) for r in read(PICKS)}
-    gap, per_second, window = {"ours": None, "shift": None}, None, None
+    gap, per_second, measured, window = {"ours": None, "shift": None}, None, 0, None
     while True:
         now = time.time()
         opened = int(now // WINDOW) * WINDOW
@@ -241,10 +241,11 @@ def main():
             handled = mark
             fresh = ticks[-1][1] if ticks and time.time() - ticks[-1][0] < 6 else None
             try:
-                per_second = movement(now)
+                per_second, measured = movement(now), now
             except Exception as problem:
-                per_second = None
-                print(f"Coinbase minutes: {type(problem).__name__}", flush=True)
+                if now - measured > 600:               # it's a 30-minute average, so the last one still holds for a few minutes
+                    per_second = None
+                print(f"Coinbase minutes: {type(problem).__name__}: {problem}", flush=True)
             try:
                 gap = minute_mark(opened + WINDOW, minute, fresh, gap, per_second, done)
                 if minute == 2:
