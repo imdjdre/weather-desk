@@ -236,7 +236,14 @@ def post_slip(url, s, ping=False, role=None):
                 color="#ff5a48" if s["now"] < 0.5 else "#ff8a35")
 
 
-def post_alert(url, a, ping=True, edit=None):
+STARTER_NOTE = "-# Starter gets 1 Best Price alert a day. Upgrade to Pro for every one, plus slipping and losing alerts."
+
+
+def starter_look(markup):
+    return markup.replace("<span>Pro</span>", "<span>Starter</span>")
+
+
+def post_alert(url, a, ping=True, edit=None, starter=False):
     """Send a new best price straight away. Returns the message's id so it can be marked gone later.
     edit: the id of a card that went gray, to turn it purple again when the same bet is back on top."""
     markup, top = alert_card(a)
@@ -245,12 +252,17 @@ def post_alert(url, a, ping=True, edit=None):
     text = ("@everyone " if ping else "") + f"**Best price right now: {a['city']}**, {word} on {a['range']} at {a['cost'] * 100:.0f}¢. Over {top}¢, skip it. If this card turns gray, the deal is gone."
     if a.get("event"):
         text += f" [Open on Kalshi](<{market(a['event'])}>)"
+    if starter:                                            # Starter's one alert of the day
+        markup, text = starter_look(markup), text + "\n" + STARTER_NOTE
     return send(url, text, draw(markup), ping=ping, edit=edit, color="#a974ff") or edit
 
 
-def end_alert(url, a, ended):
+def end_alert(url, a, ended, starter=False):
     markup, _ = alert_card(a, ended)
-    send(url, f"**Deal gone: {a['city']}**. This is no longer our best price, so skip it.", draw(markup), edit=a["message"], color="#8b939d")
+    text = f"**Deal gone: {a['city']}**. This is no longer our best price, so skip it."
+    if starter:
+        markup, text = starter_look(markup), text + "\n" + STARTER_NOTE
+    send(url, text, draw(markup), edit=a["message"], color="#8b939d")
 
 
 def unbox(names):

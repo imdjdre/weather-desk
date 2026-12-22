@@ -4,7 +4,7 @@
 Writes live.json to the "live" branch so the page can show prices as they move,
 instead of waiting for the half-hourly update. Runs for a few hours, then stops.
 """
-import json, os, subprocess, sys, time, urllib.request
+import json, os, random, subprocess, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -159,6 +159,42 @@ def finish(spot):
             print(f"Couldn't mark the alert gone: {type(problem).__name__}", flush=True)
 
 
+STARTER_ODDS, STARTER_SURE = 0.5, 15     # each new purple has a 1 in 2 chance to be Starter's; from 3 PM ET the next one is taken for sure
+
+
+def starter_channel():
+    return os.environ.get("DISCORD_TEST") or os.environ.get("DISCORD_STARTER")   # nothing posts until this link is saved
+
+
+def starter_pick(spot, starter):
+    """Starter's one purple a day, picked at random from the purples as they come. Never touches Pro: any error stays here."""
+    try:
+        url, now = starter_channel(), datetime.now(timezone.utc).astimezone(discord_post.ZoneInfo("America/New_York"))
+        if not url or starter.get("day") == now.date().isoformat():
+            return
+        if now.hour < STARTER_SURE and random.random() >= STARTER_ODDS:
+            return
+        card = dict(spot, message=None)
+        card["message"] = discord_post.post_alert(url, card, ping=True, starter=True)
+        starter.clear()
+        starter.update(day=now.date().isoformat(), key=key_of(spot), card=card)
+    except Exception as problem:
+        print(f"Couldn't post Starter's alert: {type(problem).__name__}", flush=True)
+
+
+def starter_end(spot, starter):
+    """Turn Starter's card gray, with its ended time, when the same deal ends for Pro."""
+    try:
+        card = starter.get("card")
+        if not card or starter.get("key") != key_of(spot) or starter.get("ended") or not card.get("message") or not starter_channel():
+            return
+        starter["ended"] = True
+        card.update(cost=spot["cost"], now=spot["now"])
+        discord_post.end_alert(starter_channel(), card, datetime.now(timezone.utc).astimezone(discord_post.ZoneInfo("America/New_York")), starter=True)
+    except Exception as problem:
+        print(f"Couldn't mark Starter's alert gone: {type(problem).__name__}", flush=True)
+
+
 def slipping(picks, got, seen):
     """Official picks that were likely winners (70% or better) and just stopped being one. Each is told once a day, and once more if it starts losing."""
     out = []
@@ -190,10 +226,12 @@ def main():
     stop, last = time.time() + RUN_FOR, None
     picks, picked_at, spot, last_spot, made, spots = None, 0, None, None, None, {}
     told, warned, seen, cards, last_cards, last_spots = {}, {}, {}, {}, {}, {}
+    starter, last_starter = {}, None
     try:                                   # carry on from the last run so "spotted" times and alerts don't restart
         before = json.loads((out / "live.json").read_text())
         spot, told, warned = before.get("best"), before.get("told") or {}, before.get("warned") or {}
         seen, cards = before.get("seen") or {}, before.get("cards") or {}
+        starter = before.get("starter") or {}
         spots = before.get("spots") or ({key_of(spot): spot} if spot and spot.get("event") else {})
         for s_ in spots.values():
             if channel() and not s_.get("message"):     # the site shows this one but Discord doesn't: catch up once, quietly
@@ -248,7 +286,9 @@ def main():
             found = best_all(picks, got)             # every purple pick gets its own card; a card turns gray when its price is gone
             keys = [key_of(b) for b in found]
             for k in [k for k in spots if k not in keys]:
-                finish(spots.pop(k))
+                gone = spots.pop(k)
+                finish(gone)
+                starter_end(gone, starter)
             for i, b in enumerate(found):
                 k = key_of(b)
                 if k in spots:
@@ -256,11 +296,12 @@ def main():
                 else:
                     spots[k] = dict(b, since=datetime.now(timezone.utc).isoformat(timespec="seconds"), drawn=2)
                     alert(spots[k], told, cards, ping=i == 0)
+                    starter_pick(spots[k], starter)              # after Pro's alert, so Pro is never held up
             spot = spots[keys[0]] if keys else None
-        if got and (got != last or (spot or {}).get("city") != (last_spot or {}).get("city") or cards != last_cards or sorted(spots) != sorted(last_spots)):
+        if got and (got != last or (spot or {}).get("city") != (last_spot or {}).get("city") or cards != last_cards or sorted(spots) != sorted(last_spots) or json.dumps(starter, sort_keys=True) != last_starter):
             last_spot = dict(spot) if spot else None          # only save when a price moved, so browsers can reuse what they have
-            last, last_cards, last_spots = got, dict(cards), dict(spots)
-            (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "best": spot, "spots": spots, "told": told, "warned": warned, "seen": seen, "cards": cards, "m": got}, separators=(",", ":")))
+            last, last_cards, last_spots, last_starter = got, dict(cards), dict(spots), json.dumps(starter, sort_keys=True)
+            (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "best": spot, "spots": spots, "told": told, "warned": warned, "seen": seen, "cards": cards, "starter": starter, "m": got}, separators=(",", ":")))
             subprocess.run(["git", "-C", str(out), "add", "live.json"], check=True)
             subprocess.run(["git", "-C", str(out), "commit", "-q", "--amend", "--allow-empty", "-m", "Live prices"], check=True)
             subprocess.run(["git", "-C", str(out), "push", "-q", "-f", "origin", "HEAD:live"], check=False)

@@ -34,6 +34,7 @@ jobs:
         env:                          # saved in Settings > Secrets and variables > Actions
           DISCORD_TEST: ${{ secrets.DISCORD_TEST }}
           DISCORD_ALERTS: ${{ secrets.DISCORD_ALERTS }}
+          DISCORD_STARTER: ${{ secrets.DISCORD_STARTER }}   # Starter: 1 random purple a day; nothing posts until this is saved
           DISCORD_UPDATES: ${{ secrets.DISCORD_UPDATES }}   # slipping/losing picks
           DISCORD_UPDATES_ROLE: ${{ secrets.DISCORD_UPDATES_ROLE }}   # opt-in "Pick Updates" role id; only they get pinged
         run: python3 -u live_prices.py live-out
