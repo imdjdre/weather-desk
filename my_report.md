@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Tuesday, Dec 22 at 02:32 PM Eastern
+Updated Tuesday, Dec 22 at 03:02 PM Eastern
 
 ## Wins and losses
 
@@ -31,7 +31,7 @@ It trusts its own odds 9% at night and 7% during the day. The rest goes to the b
 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
-| New York | 7 | 83 | -2.1° | 0% |
+| New York | 7 | 84 | -2.1° | 0% |
 | Chicago | 7 | 94 | -1.4° | 0% |
 | Miami | 7 | 101 | -0.5° | 0% |
 | Los Angeles | 7 | 79 | -0.9° | 0% |
@@ -82,11 +82,11 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 6 AM | - | 19 of 20 |
 | 7 AM | - | 17 of 20 |
 | 8 AM | - | 17 of 20 |
-| 9 AM | - | 15 of 18 |
-| 10 AM | - | 14 of 16 |
-| 11 AM | - | 11 of 14 |
-| 12 PM | - | 7 of 8 |
-| 1 PM | - | 1 of 1 |
+| 9 AM | - | 16 of 20 |
+| 10 AM | - | 16 of 19 |
+| 11 AM | - | 13 of 17 |
+| 12 PM | - | 10 of 14 |
+| 1 PM | - | 6 of 8 |
 
 ## Best time to bet
 
