@@ -6,7 +6,7 @@ Each minute it writes down the real price and our own chance (data/minutes.csv).
 When a rule fires it writes down a $10 pretend bet at the price on offer a moment
 later (data/picks.csv), then grades it with Kalshi's own result.
 """
-import csv, json, math, subprocess, sys, time, urllib.error, urllib.request
+import csv, json, math, os, subprocess, sys, time, urllib.error, urllib.request
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +33,7 @@ HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"
 # One set of weights per minute, learned from a year of Bitcoin up to Oct 28 2026 and tested on the 5,000 Kalshi markets after that.
 MODEL = {int(k): v for k, v in json.loads((HERE / "model.json").read_text()).items()}
+PAGE = os.environ.get("PAGE_FEED")       # folder that is pushed to the btc15-live branch for the page; unset means no page
 PICKS, MINUTES, REPORT = DATA / "picks.csv", DATA / "minutes.csv", DATA / "report.md"
 PICK_COLS = ["ticker", "close", "rule", "minute", "side", "seen", "price", "size", "chance", "contracts", "fee", "result", "profit"]
 MINUTE_COLS = ["ticker", "minute", "btc", "target", "yes_bid", "yes_ask", "chance", "studied"]
@@ -76,6 +77,21 @@ def best_side(cost, chance):
     return best, edge[best]
 
 
+def is_great(cost, studied, middle):
+    """The side to buy right now, or None."""
+    side, edge = best_side(cost, (studied + middle) / 2)
+    return side if edge > GREAT and cost[side] >= GREAT_FROM else None
+
+
+def buy_below(chance):
+    """The highest price, in cents, that would make a side a great buy. None if that is under the cheapest we'd take."""
+    for k in range(99, round(GREAT_FROM * 100) - 1, -1):
+        c = k / 100
+        if (chance + c) / 2 - c - FEE * c * (1 - c) > GREAT:
+            return k
+    return None
+
+
 def rules_now(minute, bid, ask, chance, studied=None):
     """Which rules would bet this minute: {rule: side}."""
     if not 0 < bid < ask < 1:
@@ -88,8 +104,8 @@ def rules_now(minute, bid, ask, chance, studied=None):
         if edge > EDGE:
             out["value"] = side
     if studied is not None:
-        side, edge = best_side(cost, (studied + (bid + ask) / 2) / 2)
-        if edge > GREAT and cost[side] >= GREAT_FROM:
+        side = is_great(cost, studied, (bid + ask) / 2)
+        if side:
             out["great"] = side
     if SURE[0] <= cost[leader] <= SURE[1]:
         out["sure"] = leader
@@ -224,6 +240,35 @@ def save(tries=1):
     print("Couldn't save the record this time; it goes with the next save", flush=True)
 
 
+def show(close, minute, target, bid, ask, shift, studied, trail):
+    """Send this minute to the page. Each minute gets its own file name, because GitHub holds on to a repeated one for 5 minutes."""
+    if not PAGE:
+        return
+    rows = [r for r in read(PICKS) if r["rule"] == "great"]
+    graded = [r for r in rows if r["result"]]
+    up = None if studied is None else (studied + (bid + ask) / 2) / 2
+    if up is not None:
+        trail.append([minute, round(up, 3)])
+    great = None
+    if studied is not None and 0 < bid < ask < 1:
+        great = is_great({"YES": ask, "NO": 1 - bid}, studied, (bid + ask) / 2)
+    now = int(time.time())
+    data = dict(at=now, close=close, minute=minute, target=target, shift=shift, bid=bid, ask=ask, up=up and round(up, 4), great=great, trail=trail,
+                below=None if studied is None else {"YES": buy_below(studied), "NO": buy_below(1 - studied)},
+                record=dict(bets=len(graded), won=sum(r["side"] == r["result"] for r in graded), profit=round(sum(float(r["profit"]) for r in graded), 2),
+                            last=[dict(close=int(r["close"]), side=r["side"], price=float(r["price"]), won=r["side"] == r["result"], profit=float(r["profit"]))
+                                  for r in graded[-6:]]))
+    out = Path(PAGE)
+    mark = (close - WINDOW) // 60 + minute
+    (out / f"{mark}.json").write_text(json.dumps(data, separators=(",", ":")))
+    for old in out.glob("*.json"):
+        if int(old.stem) < mark - 5:
+            old.unlink()
+    git = ["git", "-C", PAGE]
+    for step in (["add", "-A"], ["commit", "-q", "--amend", "--allow-empty", "-m", "Bitcoin page numbers"], ["push", "-q", "-f", "origin", "HEAD:btc15-live"]):
+        subprocess.run(git + step, check=True, timeout=20)
+
+
 # ---- the clock ----
 
 def minute_mark(close, minute, spot, gap, prices, done):
@@ -241,6 +286,7 @@ def minute_mark(close, minute, spot, gap, prices, done):
         studied = studied_chance(minute, spot + gap["shift"], target, btc, eth)
     add(MINUTES, MINUTE_COLS, dict(ticker=m["ticker"], minute=minute, btc=spot, target=target, yes_bid=bid, yes_ask=ask,
                                    chance="" if chance is None else round(chance, 4), studied="" if studied is None else round(studied, 4)))
+    gap["view"] = (close, minute, target, bid, ask, gap["shift"], studied)
     fired = {r: s for r, s in rules_now(minute, bid, ask, chance, studied).items() if (m["ticker"], r) not in done}
     if not fired:
         return gap
@@ -273,14 +319,14 @@ def main():
     stop = time.time() + float(sys.argv[1] if len(sys.argv) > 1 else RUN_FOR)
     ticks, handled, saved = deque(maxlen=120), None, 0      # 0: save soon after starting, so a broken start shows early
     done = {(r["ticker"], r["rule"]) for r in read(PICKS)}
-    gap, window = {"ours": None, "shift": None}, None
+    gap, window, trail = {"ours": None, "shift": None}, None, []
     while True:
         now = time.time()
         opened = int(now // WINDOW) * WINDOW
         minute = int((now - opened) // 60)
         if opened != window:                           # a new market: compare Kalshi's target with Coinbase over the same minute
             before = [p for t, p in ticks if opened - 60 <= t < opened]
-            window, gap = opened, {"ours": sum(before) / len(before) if len(before) >= 20 else None, "shift": None}
+            window, trail, gap = opened, [], {"ours": sum(before) / len(before) if len(before) >= 20 else None, "shift": None}
         try:
             ticks.append((now, float(get(f"{COINBASE}/ticker", 1)["price"])))
         except Exception as problem:
@@ -296,6 +342,11 @@ def main():
                 print(f"Coinbase minutes: {type(problem).__name__}: {problem}", flush=True)
             try:
                 gap = minute_mark(opened + WINDOW, minute, fresh, gap, prices, done)
+                try:                                   # after the picks, so the page never slows or stops the record
+                    if "view" in gap:
+                        show(*gap.pop("view"), trail)
+                except Exception as problem:
+                    print(f"page: {type(problem).__name__}", flush=True)
                 if minute == 2:
                     grade()
                     if now - saved > 3300:

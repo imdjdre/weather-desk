@@ -29,7 +29,14 @@ jobs:
         with:
           ref: claude/project-thread-u0p2zl
       - run: |
-          git config user.name "weather-desk"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --global user.name "weather-desk"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Get the page's numbers branch ready
+        run: |
+          mkdir "$RUNNER_TEMP/feed" && cd "$RUNNER_TEMP/feed"
+          git init -q -b btc15-live
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git commit -q --allow-empty -m "Bitcoin page numbers"
+          echo "PAGE_FEED=$PWD" >> "$GITHUB_ENV"
       - name: Watch the 15-minute markets
         run: python3 -u btc15/tracker.py
