@@ -256,6 +256,15 @@ def main():
         pass
     except Exception as problem:
         print(f"Couldn't resend a card: {type(problem).__name__}", flush=True)
+    if starter_channel():                  # check the freebie link works without posting anything: a webhook answers a plain read
+        try:
+            req = urllib.request.Request(starter_channel(), headers={"User-Agent": "HighCaller/1.0"})
+            with urllib.request.urlopen(req, timeout=20) as reply:
+                warned["starter_link"] = "ok" if json.load(reply).get("channel_id") else "odd"
+        except Exception as problem:
+            warned["starter_link"] = f"broken ({type(problem).__name__})"
+    else:
+        warned["starter_link"] = "not saved"
     no_prices = 0
     while time.time() < stop:
         began = time.time()
