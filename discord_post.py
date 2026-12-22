@@ -284,6 +284,34 @@ def unbox(names):
     return gone
 
 
+def safer_card(c):
+    """Green card for one of the site's safer picks; gray, with when it ended, once it isn't one any more."""
+    gone = datetime.fromisoformat(c["ended"]) if c.get("ended") else None
+    base, _ = alert_card(c, gone)
+    a, b = base.index("<div class=w>"), base.index("<p class=t>")
+    warn = ("<b>No Longer Safer</b><span>The price or our chance moved. Skip it.</span>" if gone
+            else "<b>Likely, Pays Little</b><span>One loss can erase many wins. Not on our record.</span>")
+    base = base[:a] + f"<div class=w>{warn}</div>" + base[b:]
+    base = base.replace("★ Best Price Gone", "No Longer A Safer Pick").replace("★ Best Price Right Now", "Safer Pick")
+    if not gone:
+        base = base.replace(logo("purple", 92), logo("green", 92)).replace("#a974ff", "#3fe07f").replace("#c9a6ff", "#92efae")
+    return base
+
+
+def post_safer(url, c, edit=None):
+    """A safer pick, or the same post turned gray once it stops being one. Never pings. Returns the message id."""
+    word = "Yes" if c["side"] == "YES" else "No"
+    if c.get("ended"):
+        ended = datetime.fromisoformat(c["ended"]).astimezone(ZoneInfo("America/New_York"))
+        text = f"**No longer a safer pick: {c['city']}**, {word} on {c['range']}. It stopped being a safer pick at {f"{ended:%I:%M %p}".lstrip("0")} ET, so skip it."
+    else:
+        text = (f"**Safer pick: {c['city']}**, {word} on {c['range']} at {c['cost'] * 100:.0f}¢, {c['now']:.0%} chance. "
+                f"It usually wins but pays little, and one loss can erase many wins. If this card turns gray, it's no longer a safer pick.")
+        if c.get("event"):
+            text += f" [Open on Kalshi](<{market(c['event'])}>)"
+    return send(url, text, draw(safer_card(c)), edit=edit) or edit
+
+
 def resend_gone(url, a, edit=None):
     """A gray card for a deal that already ended, when its end time wasn't kept: shows when it was spotted, no ping."""
     markup, _ = alert_card(a, datetime.fromisoformat(a["since"]))

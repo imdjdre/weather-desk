@@ -65,9 +65,77 @@ def site_picks():
         page = urllib.request.urlopen(req, timeout=20).read().decode("utf-8")
         i = page.index("D={") + 2
         data, _ = json.JSONDecoder().raw_decode(page[i:])
+        SAFER[:] = safer_list(data)
         return [t for t in data["today"] if t.get("pick") and t.get("event")], datetime.fromisoformat(data["made"])
     except Exception:
         return None, None
+
+
+SAFER = []          # the site's Safer Picks list from its latest update: (city entry, side, range)
+SAFE_CHANCE, SAFE_PRICE = 0.85, (0.80, 0.97)       # the site's own rules (weather_desk.py SAFE_CHANCE, SAFE_PRICE)
+
+
+def safer_list(data):
+    """Every safer pick the site lists: the one locked in each city, plus the ones it spotted live (data["sure"])."""
+    out, by_city = [], {t["city"]: t for t in data["today"] if t.get("event")}
+    for t in by_city.values():
+        if t.get("safe"):
+            out.append((t, t["safe"]["side"], t["safe"]["range"]))
+    for x in data.get("sure") or []:
+        t = by_city.get(x["city"])
+        if t and not any(o[0] is t and o[1] == x["side"] and o[2] == x["range"] for o in out):
+            out.append((t, x["side"], x["range"]))
+    return out
+
+
+def safer_now(got):
+    """The site's safer picks that still are safer with the newest prices: our chance 85%+, price 80 to 97 cents, and it still pays after fees."""
+    found = []
+    for t, side, rng in SAFER:
+        x = (got.get(t["event"].upper()) or {}).get(rng)
+        row = next((r for r in t["rows"] if r["range"] == rng), None)
+        if not x or x[2] != "active" or row is None or row.get("now") is None:
+            continue
+        cost = x[1] if side == "YES" else (None if x[0] is None else 1 - x[0])
+        now = row["now"] if side == "YES" else 1 - row["now"]
+        if cost is not None and SAFE_PRICE[0] <= cost <= SAFE_PRICE[1] and now >= SAFE_CHANCE and now - cost - FEE * cost * (1 - cost) > 0:
+            found.append(dict(city=t["city"], side=side, range=rng, cost=cost, now=now, event=t["event"]))
+    return sorted(found, key=lambda b: -b["now"])
+
+
+def safer_channel():
+    return os.environ.get("DISCORD_TEST") or os.environ.get("DISCORD_SAFER")    # nothing posts until this link is saved
+
+
+def track_safer(safer, got):
+    """One card per safer pick. It turns gray, with the time, once it isn't a safer pick any more; back to normal if it comes back."""
+    url, found = safer_channel(), safer_now(got)
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    keys = {key_of(b) for b in found}
+    for k, c in safer.items():
+        if k not in keys and not c.get("ended"):
+            c["ended"] = stamp
+            if url and c.get("message"):
+                try:
+                    discord_post.post_safer(url, c, edit=c["message"])
+                except Exception as problem:
+                    print(f"Couldn't gray out a safer pick: {type(problem).__name__}", flush=True)
+    for b in found:
+        k, c = key_of(b), safer.get(key_of(b))
+        if c and not c.get("ended"):
+            c.update(cost=b["cost"], now=b["now"])
+            continue
+        back = bool(c)
+        safer[k] = c = dict(c or {}, **b, since=stamp if not back else c["since"])
+        c.pop("ended", None)
+        if url:
+            try:
+                c["message"] = discord_post.post_safer(url, c, edit=c.get("message")) or c.get("message")
+            except Exception as problem:
+                print(f"Couldn't post a safer pick: {type(problem).__name__}", flush=True)
+    today = set(events())
+    for k in [k for k in safer if k.split("|")[0].upper() not in today]:
+        del safer[k]
 
 
 def best_now(picks, got):
@@ -190,10 +258,12 @@ def main():
     stop, last = time.time() + RUN_FOR, None
     picks, picked_at, spot, last_spot, made, spots = None, 0, None, None, None, {}
     told, warned, seen, cards, last_cards, last_spots = {}, {}, {}, {}, {}, {}
+    safer, last_safer = {}, None
     try:                                   # carry on from the last run so "spotted" times and alerts don't restart
         before = json.loads((out / "live.json").read_text())
         spot, told, warned = before.get("best"), before.get("told") or {}, before.get("warned") or {}
         seen, cards = before.get("seen") or {}, before.get("cards") or {}
+        safer = before.get("safer") or {}
         spots = before.get("spots") or ({key_of(spot): spot} if spot and spot.get("event") else {})
         for s_ in spots.values():
             if channel() and not s_.get("message"):     # the site shows this one but Discord doesn't: catch up once, quietly
@@ -257,10 +327,11 @@ def main():
                     spots[k] = dict(b, since=datetime.now(timezone.utc).isoformat(timespec="seconds"), drawn=2)
                     alert(spots[k], told, cards, ping=i == 0)
             spot = spots[keys[0]] if keys else None
-        if got and (got != last or (spot or {}).get("city") != (last_spot or {}).get("city") or cards != last_cards or sorted(spots) != sorted(last_spots)):
+            track_safer(safer, got)
+        if got and (got != last or (spot or {}).get("city") != (last_spot or {}).get("city") or cards != last_cards or sorted(spots) != sorted(last_spots) or json.dumps(safer, sort_keys=True) != last_safer):
             last_spot = dict(spot) if spot else None          # only save when a price moved, so browsers can reuse what they have
-            last, last_cards, last_spots = got, dict(cards), dict(spots)
-            (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "best": spot, "spots": spots, "told": told, "warned": warned, "seen": seen, "cards": cards, "m": got}, separators=(",", ":")))
+            last, last_cards, last_spots, last_safer = got, dict(cards), dict(spots), json.dumps(safer, sort_keys=True)
+            (out / "live.json").write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "best": spot, "spots": spots, "told": told, "warned": warned, "seen": seen, "cards": cards, "safer": safer, "m": got}, separators=(",", ":")))
             subprocess.run(["git", "-C", str(out), "add", "live.json"], check=True)
             subprocess.run(["git", "-C", str(out), "commit", "-q", "--amend", "--allow-empty", "-m", "Live prices"], check=True)
             subprocess.run(["git", "-C", str(out), "push", "-q", "-f", "origin", "HEAD:live"], check=False)
