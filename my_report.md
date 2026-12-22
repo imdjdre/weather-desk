@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Tuesday, Dec 22 at 09:31 AM Eastern
+Updated Tuesday, Dec 22 at 09:35 AM Eastern
 
 ## Wins and losses
 
@@ -19,11 +19,11 @@ Past nights replayed at five times of day, betting our way at Kalshi's real pric
 
 | Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
 |---|---|---|---|---|
-| 11 AM the day before | 419 of 1172 | 612 of 1172 | 122 of 182 | -3.8% |
-| 3 PM the day before | 419 of 1172 | 633 of 1172 | 116 of 190 | -12.3% |
-| 9 PM the day before | 429 of 1192 | 663 of 1192 | 128 of 196 | -5.8% |
-| 8 AM that day | 460 of 1192 | 717 of 1192 | 102 of 159 | -7.2% |
-| 11 AM that day | 439 of 1172 | 738 of 1172 | 90 of 145 | -10.8% |
+| 11 AM the day before | 420 of 1173 | 613 of 1173 | 123 of 183 | -3.5% |
+| 3 PM the day before | 420 of 1173 | 634 of 1173 | 116 of 190 | -12.3% |
+| 9 PM the day before | 430 of 1193 | 664 of 1193 | 128 of 196 | -5.8% |
+| 8 AM that day | 460 of 1193 | 718 of 1193 | 103 of 160 | -6.9% |
+| 11 AM that day | 439 of 1173 | 739 of 1173 | 90 of 145 | -10.8% |
 
 It trusts its own odds 9% at night and 8% during the day. The rest goes to the bettors. It started at 50%.
 
