@@ -342,6 +342,9 @@ def send(url, text, image, ping=False, edit=None, role=None, color=None):
         else:
             print(f"Card picture missing from the color box ({sorted(shown)}), sending it without the box", flush=True)
             return send(url.split("?")[0].split("/messages/")[0], text, image, edit=sent.get("id") or edit)
+    if image and not BOX:
+        pics = [x for x in sent.get("attachments") or [] if x.get("width")]
+        print(f"Picture attached: {len(pics)} ({', '.join(f'{x.get('width')}x{x.get('height')}' for x in pics)})", flush=True)
     return sent.get("id")
 
 
