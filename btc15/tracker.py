@@ -13,6 +13,7 @@ from pathlib import Path
 
 KALSHI = "https://api.elections.kalshi.com/trade-api/v2"
 COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD"
+ETHER = "https://api.exchange.coinbase.com/products/ETH-USD"
 SERIES = "KXBTC15M"
 FEE = 0.07                       # Kalshi's taker fee: 0.07 x contracts x price x (1 - price)
 STAKE = 10
@@ -21,14 +22,20 @@ RUN_FOR = 5.6 * 3600             # GitHub stops a job at 6 hours; the next one i
 EDGE = 0.03                      # "value": our chance beats the price by 3 cents after the fee
 SURE = (0.97, 0.995)             # "sure": the leader once it costs this much
 LEADER_MINUTE = 10               # "leader": whoever is ahead at minute 10. The plain comparison
-RULES = {"value": "Value (our chance beats the price)",
+GREAT = 0.06                     # "great": the studied chance, averaged with Kalshi's, beats the price by 6 cents after the fee
+GREAT_FROM = 0.10                # and it costs at least 10 cents: cheaper long shots lost money in the replay
+RULES = {"great": "Great buy candidate (studied chance)",
+         "value": "Value (our chance beats the price)",
          "sure": "Near-sure leader (97¢+)",
          "leader": "Whoever leads at minute 10"}
 
-DATA = Path(__file__).resolve().parent / "data"
+HERE = Path(__file__).resolve().parent
+DATA = HERE / "data"
+# One set of weights per minute, learned from a year of Bitcoin up to Oct 28 2026 and tested on the 5,000 Kalshi markets after that.
+MODEL = {int(k): v for k, v in json.loads((HERE / "model.json").read_text()).items()}
 PICKS, MINUTES, REPORT = DATA / "picks.csv", DATA / "minutes.csv", DATA / "report.md"
 PICK_COLS = ["ticker", "close", "rule", "minute", "side", "seen", "price", "size", "chance", "contracts", "fee", "result", "profit"]
-MINUTE_COLS = ["ticker", "minute", "btc", "target", "yes_bid", "yes_ask", "chance"]
+MINUTE_COLS = ["ticker", "minute", "btc", "target", "yes_bid", "yes_ask", "chance", "studied"]
 
 
 # ---- the sums ----
@@ -43,7 +50,33 @@ def yes_chance(spot, target, per_second, left):
     return 0.5 * (1 + math.erf(z / math.sqrt(2)))
 
 
-def rules_now(minute, bid, ask, chance):
+def swing(closes, minutes):
+    """Usual size of a one-minute move over the last so many minutes. closes: one price a minute, newest last."""
+    logs = [math.log(p) for p in closes[-minutes - 1:]]
+    return math.sqrt(sum((b - a) ** 2 for a, b in zip(logs, logs[1:])) / minutes) + 1e-6
+
+
+def studied_chance(minute, spot, target, btc, eth):
+    """Chance of ending up, from the distance to the target, how wild it is, and recent Bitcoin and Ether moves."""
+    if minute not in MODEL:
+        return None
+    clip = lambda x, top=4: max(-top, min(top, x))
+    z = clip(math.log(spot / target) / (swing(btc, 30) * math.sqrt((WINDOW - 60 * minute - 40) / 60)), 8)
+    wild, usual = clip(math.log(swing(btc, 15) / swing(btc, 240))), swing(btc, 60)
+    move = lambda c, k: clip(math.log(c[-1] / c[-1 - k]) / (usual * math.sqrt(k)))
+    x = [z, z * wild, wild] + [move(btc, k) for k in (1, 3, 5, 15, 30, 60, 240)] + [move(eth, k) for k in (1, 5, 15, 60)]
+    first, *weights = MODEL[minute]
+    return 1 / (1 + math.exp(-(first + sum(w * v for w, v in zip(weights, x)))))
+
+
+def best_side(cost, chance):
+    """The better side and how far our chance beats its price after the fee."""
+    edge = {s: (chance if s == "YES" else 1 - chance) - c - FEE * c * (1 - c) for s, c in cost.items()}
+    best = max(edge, key=edge.get)
+    return best, edge[best]
+
+
+def rules_now(minute, bid, ask, chance, studied=None):
     """Which rules would bet this minute: {rule: side}."""
     if not 0 < bid < ask < 1:
         return {}
@@ -51,10 +84,13 @@ def rules_now(minute, bid, ask, chance):
     cost = {"YES": ask, "NO": 1 - bid}
     leader = "YES" if bid + ask >= 1 else "NO"
     if chance is not None:
-        edge = {s: (chance if s == "YES" else 1 - chance) - c - FEE * c * (1 - c) for s, c in cost.items()}
-        best = max(edge, key=edge.get)
-        if edge[best] > EDGE:
-            out["value"] = best
+        side, edge = best_side(cost, chance)
+        if edge > EDGE:
+            out["value"] = side
+    if studied is not None:
+        side, edge = best_side(cost, (studied + (bid + ask) / 2) / 2)
+        if edge > GREAT and cost[side] >= GREAT_FROM:
+            out["great"] = side
     if SURE[0] <= cost[leader] <= SURE[1]:
         out["sure"] = leader
     if minute == LEADER_MINUTE:
@@ -92,13 +128,20 @@ def quote(m):
     return float(m["yes_bid_dollars"] or 0), float(m["yes_ask_dollars"] or 0)
 
 
-def movement(now):
-    """How much Bitcoin has moved per second over the last 30 minutes."""
-    rows = sorted(c for c in get(f"{COINBASE}/candles?granularity=60") if c[0] + 60 <= now)[-31:]
-    if len(rows) < 31 or rows[-1][0] < now - 300:
+def closes(product, now, minutes):
+    """One price a minute, newest last. The newest is the live price, because Coinbase posts a finished minute late."""
+    mark = int(now // 60) * 60
+    ended = {c[0] + 60: c[4] for c in get(f"{product}/candles?granularity=60")}
+    if not any(t in ended for t in (mark, mark - 60, mark - 120, mark - 180)):
         raise ValueError("Coinbase's recent minutes are missing")
-    steps = [math.log(b[4] / a[4]) for a, b in zip(rows, rows[1:])]
-    return max(math.sqrt(sum(s * s for s in steps) / len(steps) / 60), 1e-7)
+    out, last = [], None
+    for t in range(mark - 60 * (minutes + 5), mark, 60):       # a minute with no price keeps the one before
+        last = ended.get(t, last)
+        out.append(last)
+    out = out[-minutes:] + [float(get(f"{product}/ticker")["price"])]
+    if out[0] is None:
+        raise ValueError("Coinbase's older minutes are missing")
+    return out
 
 
 # ---- the record ----
@@ -183,7 +226,7 @@ def save(tries=1):
 
 # ---- the clock ----
 
-def minute_mark(close, minute, spot, gap, per_second, done):
+def minute_mark(close, minute, spot, gap, prices, done):
     m = open_market(close)
     if not m or m.get("floor_strike") is None:
         print(f"minute {minute}: no market or target yet", flush=True)
@@ -191,12 +234,14 @@ def minute_mark(close, minute, spot, gap, per_second, done):
     target, (bid, ask) = float(m["floor_strike"]), quote(m)
     if gap["ours"] and gap["shift"] is None:
         gap["shift"] = target - gap["ours"]            # Kalshi's index and Coinbase sit a few dollars apart
-    chance = None
-    if spot and per_second and gap["shift"] is not None:
-        chance = yes_chance(spot + gap["shift"], target, per_second, close - time.time())
+    chance = studied = None
+    if spot and prices and gap["shift"] is not None:
+        btc, eth = prices
+        chance = yes_chance(spot + gap["shift"], target, swing(btc, 30) / math.sqrt(60), close - time.time())
+        studied = studied_chance(minute, spot + gap["shift"], target, btc, eth)
     add(MINUTES, MINUTE_COLS, dict(ticker=m["ticker"], minute=minute, btc=spot, target=target, yes_bid=bid, yes_ask=ask,
-                                   chance="" if chance is None else round(chance, 4)))
-    fired = {r: s for r, s in rules_now(minute, bid, ask, chance).items() if (m["ticker"], r) not in done}
+                                   chance="" if chance is None else round(chance, 4), studied="" if studied is None else round(studied, 4)))
+    fired = {r: s for r, s in rules_now(minute, bid, ask, chance, studied).items() if (m["ticker"], r) not in done}
     if not fired:
         return gap
     time.sleep(1)                                      # a real bet isn't instant: pay whatever is on offer a moment later
@@ -210,10 +255,11 @@ def minute_mark(close, minute, spot, gap, per_second, done):
             continue
         n = int(STAKE / (price + FEE * price * (1 - price)))
         size = float(m.get("yes_ask_size_fp" if side == "YES" else "yes_bid_size_fp") or 0)
+        ours = studied if rule == "great" else chance
         done.add((m["ticker"], rule))
         add(PICKS, PICK_COLS, dict(ticker=m["ticker"], close=close, rule=rule, minute=minute, side=side,
                                    seen=round(ask if side == "YES" else 1 - bid, 4), price=price, size=size,
-                                   chance="" if chance is None else round(chance if side == "YES" else 1 - chance, 4),
+                                   chance="" if ours is None else round(ours if side == "YES" else 1 - ours, 4),
                                    contracts=n, fee=fee(price, n), result="", profit=""))
         print(f"{m['ticker']} minute {minute}: {rule} {side} at {price}", flush=True)
     return gap
@@ -221,10 +267,13 @@ def minute_mark(close, minute, spot, gap, per_second, done):
 
 def main():
     DATA.mkdir(exist_ok=True)
+    old = read(MINUTES)
+    if old and list(old[0]) != MINUTE_COLS:            # a column was added
+        write(MINUTES, MINUTE_COLS, [{c: r.get(c) or "" for c in MINUTE_COLS} for r in old])
     stop = time.time() + float(sys.argv[1] if len(sys.argv) > 1 else RUN_FOR)
     ticks, handled, saved = deque(maxlen=120), None, 0      # 0: save soon after starting, so a broken start shows early
     done = {(r["ticker"], r["rule"]) for r in read(PICKS)}
-    gap, per_second, measured, window = {"ours": None, "shift": None}, None, 0, None
+    gap, window = {"ours": None, "shift": None}, None
     while True:
         now = time.time()
         opened = int(now // WINDOW) * WINDOW
@@ -241,13 +290,12 @@ def main():
             handled = mark
             fresh = ticks[-1][1] if ticks and time.time() - ticks[-1][0] < 6 else None
             try:
-                per_second, measured = movement(now), now
+                prices = closes(COINBASE, now, 240), closes(ETHER, now, 60)
             except Exception as problem:
-                if now - measured > 600:               # it's a 30-minute average, so the last one still holds for a few minutes
-                    per_second = None
+                prices = None
                 print(f"Coinbase minutes: {type(problem).__name__}: {problem}", flush=True)
             try:
-                gap = minute_mark(opened + WINDOW, minute, fresh, gap, per_second, done)
+                gap = minute_mark(opened + WINDOW, minute, fresh, gap, prices, done)
                 if minute == 2:
                     grade()
                     if now - saved > 3300:

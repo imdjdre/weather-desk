@@ -6,7 +6,7 @@ name: Bitcoin test (hidden)
 on:
   push:
     branches: [claude/project-thread-u0p2zl]
-    paths: [btc15/tracker.py, .github/workflows/btc15.yml]
+    paths: [btc15/tracker.py, btc15/model.json, .github/workflows/btc15.yml]
 
 permissions:
   contents: write
