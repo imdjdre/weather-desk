@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parent
 ART, STATE = HERE / "discord", HERE / "discord_state.json"
+IDS = HERE / "discord_ids.json"                # the message id of each card sent
 FIX = HERE / "discord_fix.json"            # {"2026-12-19-results": "<message id>"}: redraw a card already sent, then forget it
 RECORD_FROM = date(2026, 12, 18)
 INVITE = "discord.gg/R3kMxfEZNG"
@@ -369,7 +370,14 @@ def main():
         try:
             image = picture(markup, height, folder / f"{key}.png")
             if not dry:
-                send(url, text, image, color=color)
+                mid = send(url, text, image, color=color)
+                if mid:                                    # kept so a card can be fixed in place later (see discord_fix.json)
+                    try:
+                        ids = json.loads(IDS.read_text())
+                    except (OSError, ValueError):
+                        ids = {}
+                    ids[key] = mid
+                    IDS.write_text(json.dumps(dict(list(ids.items())[-60:]), indent=0))
                 sent = (sent + [tag])[-60:]
                 STATE.write_text(json.dumps(sent, indent=0))
             print("Drew" if dry else "Posted", key)
