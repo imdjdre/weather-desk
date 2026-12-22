@@ -210,9 +210,10 @@ def main():
         discord_post.unbox(["DISCORD_UPDATES" if os.environ.get("DISCORD_UPDATES") else "DISCORD_ALERTS"])
     try:                                   # cards someone deleted by mistake: send each once more, gray, quietly
         for a in json.loads((Path(__file__).resolve().parent / "discord_resend.json").read_text()):
-            if channel() and not warned.get("resent2:" + key_of(a)):
-                discord_post.resend_gone(channel(), a)
-                warned["resent2:" + key_of(a)] = True
+            done = "resent3:" + key_of(a) + str(a.get("message", ""))
+            if channel() and not warned.get(done) and not (warned.get("resent2:" + key_of(a)) and not a.get("message")):
+                discord_post.resend_gone(channel(), a, edit=a.get("message"))   # with a message id: fix that post in place
+                warned[done] = True
     except OSError:
         pass
     except Exception as problem:
