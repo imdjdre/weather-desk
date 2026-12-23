@@ -21,17 +21,39 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      # updates started by the timer wait for the next hour or half hour; pressing Run workflow starts right away
+      # Updates started by the timer wait for the next hour or half hour; pressing Run workflow starts right away.
+      # The picks come out at 8 PM Eastern on the dot, so that update works them out from 7:53 and holds them until 8.
       - name: Line up with the clock
-        if: github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]'
+        env:
+          TIMER: ${{ github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' }}
+          BACKUP: ${{ github.event_name == 'schedule' }}
         run: |
-          left=$(( 1800 - $(date +%s) % 1800 ))
-          if [ "$left" -le 720 ]; then sleep "$left"; fi
+          to_picks() { echo $(( $(TZ=America/New_York date -d 20:00 +%s) - $(date +%s) )); }
+          left=$(to_picks)
+          if [ "$left" -gt 420 ] && [ "$left" -le 900 ]; then
+            if [ "$TIMER" = true ] || [ "$BACKUP" = true ]; then sleep $(( left - 420 )); fi
+          elif [ "$TIMER" = true ] && { [ "$left" -le 0 ] || [ "$left" -gt 900 ]; }; then
+            left=$(( 1800 - $(date +%s) % 1800 ))
+            if [ "$left" -le 720 ]; then sleep "$left"; fi
+          fi
+          left=$(to_picks)
+          if [ "$left" -gt 0 ] && [ "$left" -le 420 ]; then echo "PICKS_EARLY=1" >> "$GITHUB_ENV"; fi
       - uses: actions/checkout@v7
         with:
           ref: main
       - name: Grade yesterday, forecast tomorrow
         run: python3 weather_desk.py --site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      # GitHub can take a few seconds to list the file it was just given. Publishing in the same second is what failed.
+      - name: Give GitHub a moment
+        run: sleep 15
+      - name: Hold the picks until 8 PM
+        if: env.PICKS_EARLY == '1'
+        run: |
+          left=$(( $(TZ=America/New_York date -d 20:00 +%s) - $(date +%s) ))
+          if [ "$left" -gt 0 ]; then sleep "$left"; fi
       - name: Save the record
         run: |
           git config user.name "weather-desk"
@@ -40,12 +62,6 @@ jobs:
           git diff --cached --quiet || git commit -m "Nightly results"
           git pull --rebase -X theirs origin main
           git push
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: site
-      # GitHub can take a few seconds to list the file it was just given. Publishing in the same second is what failed.
-      - name: Give GitHub a moment
-        run: sleep 15
       - name: Publish the page
         id: deploy
         uses: actions/deploy-pages@v5

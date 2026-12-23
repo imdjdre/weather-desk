@@ -9,7 +9,7 @@ High Caller: practice forecasts for Kalshi's daily high-temperature markets, 20 
 PRACTICE ONLY. It has no login and cannot place a trade.
 Needs Python 3.9+ and nothing else. Run it once every evening.
 """
-import csv, html, json, math, random, re, subprocess, sys, time, urllib.error, urllib.request, webbrowser
+import csv, html, json, math, os, random, re, subprocess, sys, time, urllib.error, urllib.request, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -387,9 +387,10 @@ def target_day():
     """The day to forecast: tomorrow from 8 PM Eastern, or today in the first hours after midnight.
 
     Any other time returns None, so every day is logged at about the same point.
+    The update that puts the picks out at 8 PM starts a few minutes before it and sets PICKS_EARLY.
     """
-    now = datetime.now(timezone.utc) - timedelta(hours=5)
-    return now.date() + timedelta(days=1) if now.hour >= 20 else now.date() if now.hour < 3 else None
+    now = eastern()
+    return now.date() + timedelta(days=1) if now.hour >= (19 if os.environ.get("PICKS_EARLY") else 20) else now.date() if now.hour < 3 else None
 
 
 def forecast(city, day, tune=(0.0, 1.0, 0.0)):

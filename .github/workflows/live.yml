@@ -31,7 +31,10 @@ jobs:
           curl -sf "https://raw.githubusercontent.com/${{ github.repository }}/live/live.json" -o live.json || true
           git add -A && git commit -q --allow-empty -m "Live prices"
       - name: Check Kalshi prices every minute
-        env:                          # saved in Settings > Secrets and variables > Actions
+        env:
+          GH_TOKEN: ${{ github.token }}      # starts the 8 PM picks update on time
+          GH_REPO: ${{ github.repository }}
+          # the rest are saved in Settings > Secrets and variables > Actions
           DISCORD_TEST: ${{ secrets.DISCORD_TEST }}
           DISCORD_ALERTS: ${{ secrets.DISCORD_ALERTS }}
           DISCORD_STARTER: ${{ secrets.DISCORD_STARTER }}   # Starter: 1 random purple a day; nothing posts until this is saved
