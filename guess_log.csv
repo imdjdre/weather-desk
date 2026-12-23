@@ -1159,3 +1159,9 @@ date,city,hour,guess,so_far
 2026-12-22,Washington DC,15,54.0,54.0
 2026-12-22,Washington DC,17,54.0,54.0
 2026-12-22,Washington DC,18,54.0,54.0
+2026-12-23,Atlanta,0,66.1,54
+2026-12-23,Boston,0,51.0,35
+2026-12-23,Miami,0,81.0,76
+2026-12-23,New York,0,58.6,44
+2026-12-23,Philadelphia,0,63.4,42
+2026-12-23,Washington DC,0,63.6,41
