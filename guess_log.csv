@@ -1469,3 +1469,5 @@ date,city,hour,guess,so_far
 2026-12-23,Washington DC,15,66.0,66.0
 2026-12-23,Washington DC,16,66.0,66.0
 2026-12-23,Washington DC,18,66.0,66.0
+2026-12-24,Philadelphia,0,65.3,62
+2026-12-24,Washington DC,0,67.9,63
