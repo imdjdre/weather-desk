@@ -1501,18 +1501,22 @@ date,city,hour,guess,so_far
 2026-12-24,Las Vegas,0,47.6,33
 2026-12-24,Las Vegas,1,47.5,33.0
 2026-12-24,Las Vegas,2,47.2,33.0
+2026-12-24,Las Vegas,4,47.2,33.0
 2026-12-24,Los Angeles,1,64.7,50.0
+2026-12-24,Los Angeles,3,64.8,50.0
 2026-12-24,Miami,1,84.2,77.0
 2026-12-24,Miami,2,84.2,77.0
 2026-12-24,Miami,3,84.2,77.0
 2026-12-24,Miami,4,84.3,77.0
 2026-12-24,Miami,5,84.3,77.0
+2026-12-24,Miami,7,84.3,77.0
 2026-12-24,Minneapolis,0,15.3,15.0
 2026-12-24,Minneapolis,1,15.3,15.0
 2026-12-24,Minneapolis,2,15.3,15.0
 2026-12-24,Minneapolis,3,15.2,15.0
 2026-12-24,Minneapolis,4,15.0,15.0
 2026-12-24,Minneapolis,5,15.0,15.0
+2026-12-24,Minneapolis,6,15.0,15.0
 2026-12-24,New Orleans,0,49.0,47.0
 2026-12-24,New Orleans,2,49.0,47.0
 2026-12-24,New Orleans,3,49.0,47.0
@@ -1529,6 +1533,7 @@ date,city,hour,guess,so_far
 2026-12-24,Oklahoma City,2,42.0,27.0
 2026-12-24,Oklahoma City,3,41.6,27.0
 2026-12-24,Oklahoma City,4,41.6,27.0
+2026-12-24,Oklahoma City,6,41.5,27.0
 2026-12-24,Philadelphia,0,65.3,62.0
 2026-12-24,Philadelphia,1,65.1,64.0
 2026-12-24,Philadelphia,3,65.2,64.0
