@@ -1,17 +1,17 @@
 # High Caller: my private report
 
-Updated Thursday, Dec 24 at 08:02 AM Eastern
+Updated Thursday, Dec 24 at 08:34 AM Eastern
 
 ## Wins and losses
 
 | Bets | Won | Lost | Per $1 contract |
 |---|---|---|---|
 | Main bets (public) | 5 | 5 | -$0.66 |
-| Picks of the day (on the site) | 26 | 9 | +$0.24 |
-| Hidden practice bets | 90 | 40 | -$9.52 |
-| Test replay of 61 old nights (not your record) | 0 | 2 | -$1.31 |
+| Picks of the day (on the site) | 28 | 9 | +$0.56 |
+| Hidden practice bets | 100 | 44 | -$10.42 |
+| Test replay of 62 old nights (not your record) | 0 | 2 | -$1.31 |
 
-Average miss: 1.81° before learning, 1.82° after. Corrections are on.
+Average miss: 1.83° before learning, 1.84° after. Corrections are on.
 
 ## When to release
 
@@ -19,20 +19,20 @@ Past nights replayed at five times of day, betting our way at Kalshi's real pric
 
 | Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
 |---|---|---|---|---|
-| 11 AM the day before | 431 of 1197 | 621 of 1197 | 124 of 184 | -3.3% |
-| 3 PM the day before | 431 of 1197 | 643 of 1197 | 117 of 193 | -12.9% |
-| 9 PM the day before | 440 of 1217 | 672 of 1217 | 128 of 199 | -7.2% |
-| 8 AM that day | 469 of 1217 | 729 of 1217 | 105 of 165 | -8.0% |
-| 11 AM that day | 450 of 1197 | 754 of 1197 | 91 of 147 | -10.9% |
+| 11 AM the day before | 431 of 1200 | 623 of 1200 | 126 of 186 | -3.0% |
+| 3 PM the day before | 431 of 1200 | 645 of 1200 | 120 of 196 | -12.1% |
+| 9 PM the day before | 440 of 1220 | 674 of 1220 | 130 of 201 | -6.7% |
+| 8 AM that day | 469 of 1220 | 731 of 1220 | 106 of 166 | -7.7% |
+| 11 AM that day | 450 of 1200 | 756 of 1200 | 92 of 148 | -10.7% |
 
-It trusts its own odds 9% at night and 7% during the day. The rest goes to the bettors. It started at 50%.
+It trusts its own odds 9% at night and 6% during the day. The rest goes to the bettors. It started at 50%.
 
 ## Hourly bets
 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
 | New York | 9 | 107 | -2.2° | 0% |
-| Chicago | 9 | 123 | -1.2° | 0% |
+| Chicago | 9 | 124 | -1.2° | 0% |
 | Miami | 9 | 131 | -0.3° | 0% |
 | Los Angeles | 9 | 100 | -0.7° | 0% |
 
@@ -79,8 +79,8 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 3 AM | - | 15 of 15 |
 | 4 AM | - | 14 of 15 |
 | 5 AM | - | 14 of 14 |
-| 6 AM | - | 9 of 9 |
-| 7 AM | - | 3 of 3 |
+| 6 AM | - | 14 of 14 |
+| 7 AM | - | 4 of 4 |
 
 ## Best time to bet
 
@@ -88,10 +88,10 @@ What the same rule would have done at other times.
 
 | If we had bet at | Won | Lost | Per $1 contract |
 |---|---|---|---|
-| 9 PM the night before | 0 | 0 | +$0.00 |
+| 9 PM the night before | 1 | 0 | +$0.23 |
 | 8 AM | 9 | 4 | +$0.01 |
-| 11 AM | 10 | 7 | -$0.09 |
-| 2 PM | 1 | 7 | -$1.92 |
+| 11 AM | 12 | 8 | +$0.27 |
+| 2 PM | 2 | 7 | -$1.68 |
 
 ## Practice bets
 
@@ -117,26 +117,26 @@ What the same rule would have done at other times.
 | 12-24 | Boston | No on 60° to 61° | 90¢ | waiting |
 | 12-24 | Austin | No on 54° to 55° | 61¢ | waiting |
 | 12-24 | Atlanta | No on 65° to 66° | 68¢ | waiting |
-| 12-23 | Washington DC | No on 62° or below | 95¢ | waiting |
+| 12-23 | Washington DC | No on 62° or below | 95¢ | **won** |
 | 12-23 | Seattle | No on 46° to 47° | 81¢ | waiting |
 | 12-23 | San Francisco | No on 56° to 57° | 90¢ | waiting |
-| 12-23 | San Antonio | No on 64° to 65° | 79¢ | waiting |
+| 12-23 | San Antonio | No on 64° to 65° | 79¢ | lost |
 | 12-23 | Phoenix | No on 53° or below | 63¢ | waiting |
-| 12-23 | Philadelphia | No on 69° to 70° | 90¢ | waiting |
-| 12-23 | Oklahoma City | No on 48° to 49° | 93¢ | waiting |
-| 12-23 | New York | No on 62° to 63° | 68¢ | waiting |
-| 12-23 | New Orleans | No on 77° or above | 75¢ | waiting |
-| 12-23 | Minneapolis | No on 35° to 36° | 94¢ | waiting |
-| 12-23 | Miami | No on 81° to 82° | 78¢ | waiting |
+| 12-23 | Philadelphia | No on 69° to 70° | 90¢ | **won** |
+| 12-23 | Oklahoma City | No on 48° to 49° | 93¢ | **won** |
+| 12-23 | New York | No on 62° to 63° | 68¢ | lost |
+| 12-23 | New Orleans | No on 77° or above | 75¢ | **won** |
+| 12-23 | Minneapolis | No on 35° to 36° | 94¢ | **won** |
+| 12-23 | Miami | No on 81° to 82° | 78¢ | **won** |
 | 12-23 | Los Angeles | No on 64° to 65° | 72¢ | waiting |
 | 12-23 | Las Vegas | No on 45° or below | 82¢ | waiting |
-| 12-23 | Houston | No on 72° to 73° | 64¢ | waiting |
+| 12-23 | Houston | No on 72° to 73° | 64¢ | lost |
 | 12-23 | Denver | No on 21° or below | 81¢ | waiting |
-| 12-23 | Dallas | No on 62° to 63° | 74¢ | waiting |
-| 12-23 | Chicago | No on 56° to 57° | 59¢ | waiting |
-| 12-23 | Boston | No on 51° to 52° | 67¢ | waiting |
-| 12-23 | Austin | No on 61° to 62° | 64¢ | waiting |
-| 12-23 | Atlanta | No on 64° or below | 66¢ | waiting |
+| 12-23 | Dallas | No on 62° to 63° | 74¢ | lost |
+| 12-23 | Chicago | No on 56° to 57° | 59¢ | **won** |
+| 12-23 | Boston | No on 51° to 52° | 67¢ | **won** |
+| 12-23 | Austin | No on 61° to 62° | 64¢ | **won** |
+| 12-23 | Atlanta | No on 64° or below | 66¢ | **won** |
 | 12-22 | Washington DC | No on 56° to 57° | 81¢ | **won** |
 | 12-22 | Seattle | No on 37° to 38° | 64¢ | **won** |
 | 12-22 | San Francisco | No on 53° to 54° | 70¢ | lost |
