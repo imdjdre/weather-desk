@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Thursday, Dec 24 at 08:34 AM Eastern
+Updated Thursday, Dec 24 at 09:07 AM Eastern
 
 ## Wins and losses
 
@@ -19,11 +19,11 @@ Past nights replayed at five times of day, betting our way at Kalshi's real pric
 
 | Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
 |---|---|---|---|---|
-| 11 AM the day before | 431 of 1200 | 623 of 1200 | 126 of 186 | -3.0% |
-| 3 PM the day before | 431 of 1200 | 645 of 1200 | 120 of 196 | -12.1% |
-| 9 PM the day before | 440 of 1220 | 674 of 1220 | 130 of 201 | -6.7% |
-| 8 AM that day | 469 of 1220 | 731 of 1220 | 106 of 166 | -7.7% |
-| 11 AM that day | 450 of 1200 | 756 of 1200 | 92 of 148 | -10.7% |
+| 11 AM the day before | 432 of 1203 | 626 of 1203 | 127 of 187 | -2.7% |
+| 3 PM the day before | 432 of 1203 | 648 of 1203 | 121 of 197 | -11.8% |
+| 9 PM the day before | 442 of 1223 | 675 of 1223 | 130 of 201 | -6.7% |
+| 8 AM that day | 471 of 1223 | 732 of 1223 | 107 of 167 | -7.4% |
+| 11 AM that day | 452 of 1203 | 758 of 1203 | 93 of 149 | -10.2% |
 
 It trusts its own odds 9% at night and 6% during the day. The rest goes to the bettors. It started at 50%.
 
@@ -31,9 +31,9 @@ It trusts its own odds 9% at night and 6% during the day. The rest goes to the b
 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
-| New York | 9 | 107 | -2.2° | 0% |
+| New York | 9 | 109 | -2.2° | 0% |
 | Chicago | 9 | 124 | -1.2° | 0% |
-| Miami | 9 | 131 | -0.3° | 0% |
+| Miami | 9 | 131 | -0.4° | 0% |
 | Los Angeles | 9 | 100 | -0.7° | 0% |
 
 ## Hidden hourly guesses
@@ -75,12 +75,13 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 11 PM (night before) | - | 20 of 20 |
 | 12 AM | - | 20 of 20 |
 | 1 AM | - | 20 of 20 |
-| 2 AM | - | 17 of 17 |
-| 3 AM | - | 15 of 15 |
-| 4 AM | - | 14 of 15 |
+| 2 AM | - | 19 of 20 |
+| 3 AM | - | 20 of 20 |
+| 4 AM | - | 17 of 19 |
 | 5 AM | - | 14 of 14 |
 | 6 AM | - | 14 of 14 |
-| 7 AM | - | 4 of 4 |
+| 7 AM | - | 7 of 8 |
+| 8 AM | - | 3 of 3 |
 
 ## Best time to bet
 
