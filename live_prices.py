@@ -220,6 +220,22 @@ def slipping(picks, got, seen):
     return out
 
 
+def call_picks(now):
+    """Start the update that puts tonight's picks out at 8 PM Eastern. It gets ready and waits for 8 by itself.
+
+    The half-hourly updates drift, so left alone they can reach 8 PM up to half an hour late. True once it's been started.
+    """
+    if not "19:46" <= f"{now:%H:%M}" < "19:54":
+        return False
+    try:
+        subprocess.run(["gh", "workflow", "run", "nightly.yml", "--ref", "main"], check=True, timeout=30)
+        print("Started the 8 PM picks update", flush=True)
+        return True
+    except Exception as problem:                   # tried again a minute later
+        print(f"Couldn't start the 8 PM picks update: {type(problem).__name__}", flush=True)
+        return False
+
+
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "live-out")
     out.mkdir(exist_ok=True)
@@ -265,9 +281,10 @@ def main():
             warned["starter_link"] = f"broken ({type(problem).__name__})"
     else:
         warned["starter_link"] = "not saved"
-    no_prices = 0
+    no_prices, called = 0, False
     while time.time() < stop:
         began = time.time()
+        called = called or call_picks(datetime.now(discord_post.ZoneInfo("America/New_York")))
         with ThreadPoolExecutor(4) as pool:
             got = {e: m for e, m in pool.map(one, events()) if m}
         if time.time() - picked_at > 300:
