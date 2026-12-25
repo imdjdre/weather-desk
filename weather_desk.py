@@ -62,6 +62,7 @@ TRACK = HERE / "track_log.csv"    # behind the scenes: our odds and the price of
 NEWS = HERE / "news.json"         # the 5:30 PM score and 8:30 PM picks announcements
 DAY_HOURS = HERE / "day_hours.json"   # each record pick's full day, hour by hour, kept for good
 GUESS = HERE / "guess_log.csv"   # behind the scenes: our guess of the day's high, every hour, graded the next day
+PICK_TEST = HERE / "pick_test.csv"  # behind the scenes, one week: was each pick at risk of a midnight high, and did the forecast before sunrise turn on it?
 HOURS = HERE / "hourly_log.csv"   # what each source said, hour by hour, and what really happened
 FIELDS = ["date", "city", "ticker", "range", "forecast", "spread", "model", "market", "pick", "cost", "result", "profit", "safe", "safe_cost", "raw", "practice", "practice_cost", "daily", "daily_cost", "guess"]
 
@@ -446,6 +447,7 @@ def scan(city, brain):
     if not markets:
         raise ValueError("that day's market isn't open")
     rows = analyse(markets, mean, tomorrow.isoformat(), city, spread, brain["cities"].get(city, brain["trust"]), brain["edge"])
+    MIDNIGHT[tomorrow.isoformat(), city] = overnight      # only noted for the hidden test
     if overnight:                        # a high around midnight is too hard to call, so no bet
         for row in rows:
             row["pick"] = row["cost"] = row["safe"] = row["safe_cost"] = ""
@@ -792,6 +794,15 @@ def my_report(log, today, saved, brain, stats):
             by.setdefault(c, []).append((bias, miss, n))
         out += [f"| {c} | {len(v)} | {max(x[2] for x in v)} | {sum(x[1] for x in v) / len(v):.1f}° | {sum(x[0] for x in v) / len(v):+.1f}° |" for c, v in sorted(by.items())] + [""]
 
+    if brain.get("pick_test"):
+        out += ["## Hidden pick test", "", f"Picks of the day from {TEST_DAYS[0]} to {TEST_DAYS[1]}, after fees. Only a first look: a week is too few picks to prove anything.", "",
+                "| Picks | Won | Lost | Per $1 contract |", "|---|---|---|---|"]
+        for name, kind, value in (("Midnight high possible", "midnight", "yes"), ("No midnight risk", "midnight", "no"),
+                                  ("Forecast before sunrise turned on it", "turned", "yes"), ("Forecast before sunrise held", "turned", "no")):
+            done = [(t["side"].lower() == t["result"], float(t["cost"])) for t in brain["pick_test"] if t[kind] == value and t["result"]]
+            out.append(f"| {name} | {sum(won for won, _ in done)} | {sum(not won for won, _ in done)} | {cash(sum(won - c - fee(c) for won, c in done))} |")
+        out += [""]
+
     def ahead(rows, i, kind):
         """How many of these bets were more likely than not to win at that hour."""
         n = k = 0
@@ -881,6 +892,69 @@ def log_guesses(today, book, hours):
         w = csv.DictWriter(fh, fieldnames=["date", "city", "hour", "guess", "so_far"])
         w.writeheader()
         w.writerows(keep)
+
+
+TEST_DAYS = ("2026-12-23", "2026-12-30")   # the hidden pick test covers these days, then stops adding picks
+TURNED = 0.05                    # the forecast before sunrise "turned on" a pick if it cut our own odds by this much
+TEST_FIELDS = ["date", "city", "ticker", "range", "side", "cost", "midnight", "evening_high", "evening_odds", "dawn_high", "dawn_odds", "turned", "result"]
+MIDNIGHT = {}       # (day, city): could the high come overnight? Filled by scan
+
+
+def midnight_risk(day, city, forecast_high, book):
+    """The same overnight check forecast() makes. If that ran in an earlier update, rebuild it from the saved hourly forecast."""
+    if (day, city) in MIDNIGHT:
+        return MIDNIGHT[day, city]
+    said = (book or {}).get((day, city, "nws"))
+    night = [x for h, x in enumerate(said["hours"]) if x is not None and (h < 7 or h >= 19)] if said else []
+    return max(night) >= forecast_high - 2 if night else None
+
+
+def test_picks(log, book, brain):
+    """Hidden one-week test. Notes for each pick of the day whether the high could come overnight, and whether the blend's
+    run from before sunrise (06Z) turned on it compared with the evening one (18Z). Never changes a pick or the site."""
+    have = {}
+    if PICK_TEST.exists():
+        with PICK_TEST.open(newline="", encoding="utf-8") as fh:
+            have = {(r["date"], r["city"], r["ticker"]): r for r in csv.DictReader(fh)}
+    now, yes_no = datetime.now(timezone.utc), {True: "yes", False: "no", None: ""}
+    for r in log:
+        key = r["date"], r["city"], r["ticker"]
+        if not r["daily"] or r["city"] not in CITIES or not TEST_DAYS[0] <= r["date"] <= TEST_DAYS[1]:
+            continue
+        t = have.setdefault(key, dict.fromkeys(TEST_FIELDS, "") | dict(date=r["date"], city=r["city"], ticker=r["ticker"], range=r["range"], side=r["daily"],
+                                                                       cost=round(r["daily_cost"], 4)))
+        if not t["midnight"]:
+            t["midnight"] = yes_no[midnight_risk(r["date"], r["city"], r["forecast"], book)]
+        t["result"] = r["result"]
+        day = datetime.fromisoformat(r["date"]).replace(tzinfo=timezone.utc)
+        if t["dawn_high"] or not day + timedelta(hours=9) <= now <= day + timedelta(days=4):      # the 06Z run is out by about 4 AM Eastern
+            continue
+        try:
+            runs = {}
+            for x in csv.DictReader(get(f"{IEM_PAST}?station={CITIES[r['city']][1]}&model=NBS&sts={(day - timedelta(days=1)).date()}T00:00Z"
+                                        f"&ets={(day + timedelta(days=1)).date()}T00:00Z&format=csv", text=True).splitlines()):
+                if x["ftime"][:13] == f"{(day + timedelta(days=1)).date()} 00" and x.get("txn") not in (None, "", "M") and x.get("xnd") not in (None, "", "M"):
+                    runs[x["runtime"][:13]] = float(x["txn"]), float(x["xnd"])
+            both = [runs.get(f"{(day - timedelta(days=1)).date()} 18"), runs.get(f"{day.date()} 06")]
+            if None in both:
+                continue                                   # not out yet: try again next update
+            warm, wide = brain["tune"].get(r["city"], (0.0, 1.0))
+            n = [int(x) for x in re.findall(r"-?\d+", r["range"])]
+            m = dict(strike_type="less_or_equal", cap_strike=n[0]) if "below" in r["range"] else dict(strike_type="greater_or_equal", floor_strike=n[0]) \
+                if "above" in r["range"] else dict(strike_type="between", floor_strike=n[0], cap_strike=n[-1])
+            odds = [probability(m, high - warm, wide * base_spread(xnd)) for high, xnd in both]
+            odds = [p if r["daily"] == "YES" else 1 - p for p in odds]
+            t.update(evening_high=both[0][0], evening_odds=round(odds[0], 3), dawn_high=both[1][0], dawn_odds=round(odds[1], 3),
+                     turned=yes_no[odds[0] - odds[1] >= TURNED])
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            print(f"  Pick test, {r['city']}: {err}")
+    tmp = PICK_TEST.with_suffix(".tmp")
+    with tmp.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, TEST_FIELDS)
+        w.writeheader()
+        w.writerows(sorted(have.values(), key=lambda t: (t["date"], t["city"])))
+    tmp.replace(PICK_TEST)
+    return list(have.values())
 
 
 def learn_guesses():
@@ -1626,11 +1700,15 @@ def main():
         release(today, prices, brain)
         save_log(log)
         brain["live"] = learn_hours(log, saved, brain["trust"])
+        try:
+            brain["pick_test"] = test_picks(log, book, brain)
+        except Exception as err:             # a hidden test must never stop the site
+            print(f"  The hidden pick test had a problem: {type(err).__name__}: {err}")
         my_report(log, today, saved, brain, study(log, saved, brain))
         out.write_text(report(today, log, skipped, hours=hours, book=book, prices=prices, saved=saved, brain=brain,
                               news=announce(public(today), book, prices, brain)), encoding="utf-8")
         if "--site" in sys.argv:          # GitHub's save step commits whatever is staged
-            subprocess.run(["git", "add", *(x.name for x in (LOG, HOURS, GUESS, DAY_HOURS, NEWS, TRACK, PAST, RELEASE, HERE / "my_report.md") if x.exists())], cwd=HERE, check=False)
+            subprocess.run(["git", "add", *(x.name for x in (LOG, HOURS, GUESS, PICK_TEST, DAY_HOURS, NEWS, TRACK, PAST, RELEASE, HERE / "my_report.md") if x.exists())], cwd=HERE, check=False)
         if "--site" in sys.argv:
             if day:
                 lines = [f"{c} | {rows[0]['forecast']} | {rows[0]['spread']} | " + (next((r["pick"] + " " + r["range"] for r in rows if r["pick"]), "no call"))
