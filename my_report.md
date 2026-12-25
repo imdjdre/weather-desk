@@ -1,14 +1,14 @@
 # High Caller: my private report
 
-Updated Friday, Dec 25 at 10:01 AM Eastern
+Updated Friday, Dec 25 at 10:31 AM Eastern
 
 ## Wins and losses
 
 | Bets | Won | Lost | Per $1 contract |
 |---|---|---|---|
 | Main bets (public) | 5 | 5 | -$0.66 |
-| Picks of the day (on the site) | 34 | 10 | +$0.46 |
-| Hidden practice bets | 120 | 46 | -$7.91 |
+| Picks of the day (on the site) | 35 | 10 | +$0.67 |
+| Hidden practice bets | 121 | 49 | -$9.81 |
 | Test replay of 63 old nights (not your record) | 0 | 2 | -$1.31 |
 
 Average miss: 1.85° before learning, 1.86° after. Corrections are on.
@@ -19,11 +19,11 @@ Past nights replayed at five times of day, betting our way at Kalshi's real pric
 
 | Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
 |---|---|---|---|---|
-| 11 AM the day before | 442 of 1233 | 646 of 1233 | 135 of 198 | -2.6% |
-| 3 PM the day before | 442 of 1233 | 667 of 1233 | 127 of 205 | -11.1% |
-| 9 PM the day before | 452 of 1253 | 699 of 1253 | 136 of 208 | -5.9% |
-| 8 AM that day | 479 of 1253 | 754 of 1253 | 111 of 171 | -6.3% |
-| 11 AM that day | 462 of 1233 | 781 of 1233 | 94 of 150 | -9.9% |
+| 11 AM the day before | 444 of 1236 | 646 of 1236 | 135 of 198 | -2.6% |
+| 3 PM the day before | 444 of 1236 | 667 of 1236 | 127 of 205 | -11.1% |
+| 9 PM the day before | 452 of 1256 | 699 of 1256 | 136 of 209 | -6.3% |
+| 8 AM that day | 479 of 1256 | 756 of 1256 | 111 of 171 | -6.3% |
+| 11 AM that day | 464 of 1236 | 783 of 1236 | 95 of 151 | -9.5% |
 
 It trusts its own odds 8% at night and 5% during the day. The rest goes to the bettors. It started at 50%.
 
@@ -31,10 +31,10 @@ It trusts its own odds 8% at night and 5% during the day. The rest goes to the b
 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
-| New York | 10 | 128 | -1.8° | 0% |
-| Chicago | 10 | 140 | -1.2° | 0% |
+| New York | 10 | 129 | -1.8° | 0% |
+| Chicago | 10 | 141 | -1.3° | 0% |
 | Miami | 10 | 150 | -0.4° | 0% |
-| Los Angeles | 10 | 115 | -0.8° | 0% |
+| Los Angeles | 10 | 116 | -0.8° | 0% |
 
 ## Hidden hourly guesses
 
@@ -79,10 +79,10 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 3 AM | - | 18 of 19 |
 | 4 AM | - | 18 of 19 |
 | 5 AM | - | 18 of 19 |
-| 6 AM | - | 14 of 16 |
-| 7 AM | - | 13 of 13 |
-| 8 AM | - | 6 of 6 |
-| 9 AM | - | 2 of 2 |
+| 6 AM | - | 17 of 19 |
+| 7 AM | - | 14 of 14 |
+| 8 AM | - | 12 of 12 |
+| 9 AM | - | 5 of 6 |
 
 ## Best time to bet
 
@@ -92,7 +92,7 @@ What the same rule would have done at other times.
 |---|---|---|---|
 | 9 PM the night before | 1 | 0 | +$0.23 |
 | 8 AM | 10 | 4 | +$0.36 |
-| 11 AM | 15 | 9 | +$1.18 |
+| 11 AM | 16 | 9 | +$1.58 |
 | 2 PM | 2 | 10 | -$2.08 |
 
 ## Practice bets
@@ -119,8 +119,8 @@ What the same rule would have done at other times.
 | 12-25 | Austin | No on 61° to 62° | 76¢ | waiting |
 | 12-25 | Atlanta | No on 46° to 47° | 63¢ | waiting |
 | 12-24 | Washington DC | No on 66° to 67° | 80¢ | **won** |
-| 12-24 | Seattle | No on 48° to 49° | 80¢ | waiting |
-| 12-24 | San Francisco | No on 56° to 57° | 61¢ | waiting |
+| 12-24 | Seattle | No on 48° to 49° | 80¢ | lost |
+| 12-24 | San Francisco | No on 56° to 57° | 61¢ | lost |
 | 12-24 | San Antonio | No on 55° to 56° | 69¢ | **won** |
 | 12-24 | Phoenix | No on 59° to 60° | 98¢ | **won** |
 | 12-24 | Philadelphia | No on 65° to 66° | 61¢ | **won** |
@@ -129,8 +129,8 @@ What the same rule would have done at other times.
 | 12-24 | New Orleans | No on 52° to 53° | 89¢ | **won** |
 | 12-24 | Minneapolis | No on 19° to 20° | 92¢ | **won** |
 | 12-24 | Miami | No on 83° to 84° | 95¢ | **won** |
-| 12-24 | Los Angeles | No on 66° to 67° | 64¢ | waiting |
-| 12-24 | Las Vegas | No on 45° or below | 77¢ | waiting |
+| 12-24 | Los Angeles | No on 66° to 67° | 64¢ | lost |
+| 12-24 | Las Vegas | No on 45° or below | 77¢ | **won** |
 | 12-24 | Houston | No on 53° to 54° | 70¢ | **won** |
 | 12-24 | Denver | No on 46° to 47° | 87¢ | **won** |
 | 12-24 | Dallas | No on 47° to 48° | 60¢ | **won** |
