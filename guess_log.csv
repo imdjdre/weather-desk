@@ -1789,6 +1789,7 @@ date,city,hour,guess,so_far
 2026-12-25,Austin,14,64.1,63.0
 2026-12-25,Austin,15,63.0,63.0
 2026-12-25,Austin,16,63.0,63.0
+2026-12-25,Austin,17,63.0,63.0
 2026-12-25,Boston,0,60,60
 2026-12-25,Boston,1,60.9,60.0
 2026-12-25,Boston,2,61.0,61.0
@@ -1863,6 +1864,7 @@ date,city,hour,guess,so_far
 2026-12-25,Houston,13,59.1,59.0
 2026-12-25,Houston,14,60,60
 2026-12-25,Houston,15,60.0,60.0
+2026-12-25,Houston,16,60.0,60.0
 2026-12-25,Las Vegas,0,50.5,37.0
 2026-12-25,Las Vegas,1,50.5,37.0
 2026-12-25,Las Vegas,2,50.5,37.0
@@ -1888,7 +1890,7 @@ date,city,hour,guess,so_far
 2026-12-25,Los Angeles,11,64.9,63
 2026-12-25,Los Angeles,12,64.1,64.0
 2026-12-25,Los Angeles,13,64.6,64.0
-2026-12-25,Los Angeles,14,64.2,64.0
+2026-12-25,Los Angeles,14,64.8,64.0
 2026-12-25,Miami,0,62.0,61.0
 2026-12-25,Miami,1,61.8,61.0
 2026-12-25,Miami,3,61.0,61.0
@@ -1916,6 +1918,7 @@ date,city,hour,guess,so_far
 2026-12-25,Minneapolis,13,31.7,27
 2026-12-25,Minneapolis,14,31.7,29.0
 2026-12-25,Minneapolis,16,34.0,34.0
+2026-12-25,Minneapolis,17,34.0,34.0
 2026-12-25,New Orleans,0,51.5,36
 2026-12-25,New Orleans,1,51.5,36.0
 2026-12-25,New Orleans,2,51.4,36.0
@@ -1963,6 +1966,7 @@ date,city,hour,guess,so_far
 2026-12-25,Oklahoma City,14,57.0,57.0
 2026-12-25,Oklahoma City,15,57.1,57.0
 2026-12-25,Oklahoma City,16,57.0,57.0
+2026-12-25,Oklahoma City,17,57.0,57.0
 2026-12-25,Philadelphia,1,47.0,47.0
 2026-12-25,Philadelphia,2,47.0,47.0
 2026-12-25,Philadelphia,3,47.0,47.0
@@ -1993,7 +1997,7 @@ date,city,hour,guess,so_far
 2026-12-25,Phoenix,12,63.0,58
 2026-12-25,Phoenix,13,62.8,61.0
 2026-12-25,Phoenix,14,63.2,63
-2026-12-25,Phoenix,15,63.1,63.0
+2026-12-25,Phoenix,15,63.0,63.0
 2026-12-25,San Antonio,0,59.5,32
 2026-12-25,San Antonio,1,59.5,32.0
 2026-12-25,San Antonio,2,59.4,32.0
@@ -2022,7 +2026,7 @@ date,city,hour,guess,so_far
 2026-12-25,San Francisco,11,58.2,56.0
 2026-12-25,San Francisco,12,57.9,56.0
 2026-12-25,San Francisco,13,57.4,56.0
-2026-12-25,San Francisco,14,57.0,56.0
+2026-12-25,San Francisco,14,57.1,56.0
 2026-12-25,Seattle,0,47.2,41.0
 2026-12-25,Seattle,2,47.5,41.0
 2026-12-25,Seattle,3,47.5,41.0
