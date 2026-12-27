@@ -2407,7 +2407,7 @@ date,city,hour,guess,so_far
 2026-12-27,New York,0,46.0,43.0
 2026-12-27,New York,1,46.3,43.0
 2026-12-27,New York,2,46.9,43.0
-2026-12-27,New York,3,46.4,43.0
+2026-12-27,New York,3,45.5,43.0
 2026-12-27,Oklahoma City,0,53.0,37.0
 2026-12-27,Oklahoma City,1,52.5,37.0
 2026-12-27,Oklahoma City,2,53.0,37.0
@@ -2419,6 +2419,7 @@ date,city,hour,guess,so_far
 2026-12-27,San Antonio,0,62.5,44.0
 2026-12-27,San Antonio,1,62.2,44.0
 2026-12-27,San Antonio,2,62.4,44.0
+2026-12-27,San Antonio,3,62.4,44.0
 2026-12-27,San Francisco,0,56.8,50
 2026-12-27,San Francisco,1,56.5,50.0
 2026-12-27,Seattle,0,48.9,41
