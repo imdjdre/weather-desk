@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Saturday, Dec 26 at 08:31 PM Eastern
+Updated Saturday, Dec 26 at 09:01 PM Eastern
 
 ## Wins and losses
 
@@ -69,6 +69,7 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 
 | Hour | Main bets ahead | Practice bets ahead |
 |---|---|---|
+| 8 PM (night before) | - | 5 of 6 |
 
 ## Best time to bet
 
