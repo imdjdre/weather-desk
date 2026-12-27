@@ -2373,3 +2373,5 @@ date,city,hour,guess,so_far
 2026-12-26,Washington DC,15,50.0,50.0
 2026-12-26,Washington DC,16,50.0,50.0
 2026-12-26,Washington DC,17,50.0,50.0
+2026-12-27,Boston,0,47.5,41
+2026-12-27,Washington DC,0,47.2,41
