@@ -2,6 +2,7 @@
 """Posts High Caller's cards to Discord: the night's picks, one free toss-up, the final results, and best-price alerts.
 
 Runs after weather_desk.py and reads weather_log.csv. Each card is sent once (see discord_state.json).
+The results video, and the results on Whop, come from results_video.py right after this.
 Results wait until every pick of that day is graded.
 
 The private links come from GitHub secrets, never from this file:
@@ -319,7 +320,7 @@ def draw(markup):
         return None
 
 
-def send(url, text, image, ping=False, edit=None, role=None, color=None):
+def send(url, text, image, ping=False, edit=None, role=None, color=None, name="high-caller.png", kind_="image/png"):
     """Posts a message, or changes one already sent (edit = its id). Returns the message id.
     color: the card's main color, drawn as a strip down the post's left edge (the card sits inside a Discord embed)."""
     note = {"content": text, "allowed_mentions": {"parse": ["everyone"] if ping else []}}
@@ -330,7 +331,7 @@ def send(url, text, image, ping=False, edit=None, role=None, color=None):
     if role:                                               # ping only the people who took this role
         note["allowed_mentions"]["roles"] = [role]
     if image:                                              # the new picture is files[0]; on an edit this also drops the old one
-        note["attachments"] = [{"id": 0, "filename": "high-caller.png"}]
+        note["attachments"] = [{"id": 0, "filename": name}]
     if edit:
         url = f"{url}/messages/{edit}"
     else:
@@ -338,7 +339,7 @@ def send(url, text, image, ping=False, edit=None, role=None, color=None):
     edge = uuid.uuid4().hex
     body = f'--{edge}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n'.encode() + json.dumps(note).encode()
     if image:
-        body += (f'\r\n--{edge}\r\nContent-Disposition: form-data; name="files[0]"; filename="high-caller.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
+        body += (f'\r\n--{edge}\r\nContent-Disposition: form-data; name="files[0]"; filename="{name}"\r\nContent-Type: {kind_}\r\n\r\n'.encode()
                  + Path(image).read_bytes())
     body += f"\r\n--{edge}--\r\n".encode()
     req = urllib.request.Request(url, data=body, method="PATCH" if edit else "POST", headers={"Content-Type": f"multipart/form-data; boundary={edge}", "User-Agent": "HighCaller/1.0"})
@@ -363,8 +364,8 @@ def send(url, text, image, ping=False, edit=None, role=None, color=None):
     return sent.get("id")
 
 
-def plan(log, now):
-    """What should be posted right now, as (id, channel, color, message, page, height)."""
+def finished(log):
+    """Every day whose picks are all graded: {day: (right, total)} and {day: (its picks, each city's final range)}."""
     days = defaultdict(list)
     for r in log:
         days[date.fromisoformat(r["date"])].append(r)
@@ -376,6 +377,12 @@ def plan(log, now):
             for r in picks:
                 r["won"] = r["daily"].lower() == r["result"]
             book[d], graded[d] = (sum(r["won"] for r in picks), len(picks)), (picks, finals)
+    return days, book, graded
+
+
+def plan(log, now):
+    """What should be posted right now, as (id, channel, color, message, page, height)."""
+    days, book, graded = finished(log)
     out, today = [], now.date()
     for d in (today - timedelta(days=n) for n in range(7, -1, -1)):     # a late grade, or a channel connected late, still gets posted
         if d in graded:
