@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Monday, Dec 28 at 09:06 AM Eastern
+Updated Monday, Dec 28 at 09:35 AM Eastern
 
 ## Wins and losses
 
@@ -11,7 +11,7 @@ Updated Monday, Dec 28 at 09:06 AM Eastern
 | Hidden practice bets | 160 | 65 | -$13.71 |
 | Test replay of 66 old nights (not your record) | 0 | 2 | -$1.31 |
 
-Average miss: 1.87° before learning, 1.88° after. Corrections are on.
+Average miss: 1.88° before learning, 1.88° after. Corrections are on.
 
 ## When to release
 
@@ -19,11 +19,11 @@ Past nights replayed at five times of day, betting our way at Kalshi's real pric
 
 | Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
 |---|---|---|---|---|
-| 11 AM the day before | 462 of 1289 | 675 of 1289 | 141 of 207 | -2.5% |
-| 3 PM the day before | 462 of 1289 | 696 of 1289 | 134 of 215 | -10.5% |
-| 9 PM the day before | 465 of 1309 | 730 of 1309 | 145 of 221 | -5.9% |
-| 8 AM that day | 491 of 1309 | 795 of 1309 | 116 of 178 | -6.0% |
-| 11 AM that day | 487 of 1289 | 821 of 1289 | 100 of 157 | -8.4% |
+| 11 AM the day before | 463 of 1292 | 676 of 1292 | 141 of 207 | -2.5% |
+| 3 PM the day before | 463 of 1292 | 697 of 1292 | 134 of 215 | -10.5% |
+| 9 PM the day before | 466 of 1312 | 730 of 1312 | 145 of 222 | -6.3% |
+| 8 AM that day | 492 of 1312 | 795 of 1312 | 116 of 179 | -6.4% |
+| 11 AM that day | 487 of 1292 | 821 of 1292 | 100 of 157 | -8.4% |
 
 It trusts its own odds 8% at night and 4% during the day. The rest goes to the bettors. It started at 50%.
 
