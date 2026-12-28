@@ -92,6 +92,25 @@ jobs:
           fi
           exit ${failed:-0}
 
+      # The day's results video: under the results picture on Discord, and with the picture on Whop.
+      # Its own step, so the picks and pictures above never wait for it. It installs what it needs only when a day is waiting.
+      - name: Post the results video
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          DISCORD_TEST: ${{ secrets.DISCORD_TEST }}
+          DISCORD_RESULTS: ${{ secrets.DISCORD_RESULTS }}
+          WHOP_KEY: ${{ secrets.WHOP_KEY }}
+          WHOP_FORUM: ${{ secrets.WHOP_FORUM }}
+        run: |
+          python3 results_video.py --due || exit 0
+          command -v ffmpeg >/dev/null || { sudo apt-get update -q; sudo apt-get install -y -q ffmpeg; }
+          python3 -m venv /tmp/video && /tmp/video/bin/pip install -q playwright==1.66.1
+          /tmp/video/bin/python results_video.py || failed=1
+          git add discord_state.json                  # remember what was sent, even if a later post failed
+          git diff --cached --quiet || { git commit -m "Posted the results video"; git pull --rebase -X theirs origin main; git push; }
+          exit ${failed:-0}
+
   # Each update starts the next one. The wait comes from the "timer" environment
   # (Settings > Environments > timer > Wait timer), so nothing runs while it waits.
   next:
