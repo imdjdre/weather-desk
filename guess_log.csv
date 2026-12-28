@@ -2453,6 +2453,7 @@ date,city,hour,guess,so_far
 2026-12-27,Dallas,14,58.8,57.0
 2026-12-27,Dallas,15,57.2,57.0
 2026-12-27,Dallas,16,57.0,57.0
+2026-12-27,Dallas,17,57.0,57.0
 2026-12-27,Denver,0,50.3,27.0
 2026-12-27,Denver,1,50.8,30.0
 2026-12-27,Denver,2,51.4,30.0
@@ -2495,6 +2496,7 @@ date,city,hour,guess,so_far
 2026-12-27,Las Vegas,12,58.6,56.0
 2026-12-27,Las Vegas,13,58.5,58
 2026-12-27,Las Vegas,14,59.0,59.0
+2026-12-27,Las Vegas,15,59.0,59.0
 2026-12-27,Los Angeles,0,71.0,54.0
 2026-12-27,Los Angeles,1,70.7,54.0
 2026-12-27,Los Angeles,2,71.0,54.0
@@ -2507,7 +2509,7 @@ date,city,hour,guess,so_far
 2026-12-27,Los Angeles,11,72.1,70.0
 2026-12-27,Los Angeles,12,75.0,71.0
 2026-12-27,Los Angeles,13,72.7,71.0
-2026-12-27,Los Angeles,14,71.6,71.0
+2026-12-27,Los Angeles,14,74.5,71.0
 2026-12-27,Miami,0,76.9,72.0
 2026-12-27,Miami,1,77.2,72.0
 2026-12-27,Miami,3,77.2,72.0
@@ -2538,6 +2540,7 @@ date,city,hour,guess,so_far
 2026-12-27,Minneapolis,13,38,38
 2026-12-27,Minneapolis,14,39.6,39.0
 2026-12-27,Minneapolis,15,39.0,39.0
+2026-12-27,Minneapolis,17,39.0,39.0
 2026-12-27,New Orleans,0,60,60
 2026-12-27,New Orleans,1,60.0,60.0
 2026-12-27,New Orleans,2,60.0,60.0
@@ -2584,6 +2587,7 @@ date,city,hour,guess,so_far
 2026-12-27,Oklahoma City,13,54.4,54
 2026-12-27,Oklahoma City,14,54.1,54.0
 2026-12-27,Oklahoma City,15,54.0,54.0
+2026-12-27,Oklahoma City,16,54.0,54.0
 2026-12-27,Philadelphia,0,47.1,38.0
 2026-12-27,Philadelphia,1,47.4,38.0
 2026-12-27,Philadelphia,2,47.8,38.0
@@ -2601,6 +2605,7 @@ date,city,hour,guess,so_far
 2026-12-27,Philadelphia,14,49.8,47.0
 2026-12-27,Philadelphia,15,47.0,47.0
 2026-12-27,Philadelphia,16,47.0,47.0
+2026-12-27,Philadelphia,17,47.0,47.0
 2026-12-27,Phoenix,1,68.2,46.0
 2026-12-27,Phoenix,2,68.2,48
 2026-12-27,Phoenix,3,68.2,48.0
@@ -2627,6 +2632,7 @@ date,city,hour,guess,so_far
 2026-12-27,San Antonio,13,63.3,63.0
 2026-12-27,San Antonio,14,65.0,65.0
 2026-12-27,San Antonio,15,65.0,65.0
+2026-12-27,San Antonio,17,65.0,65.0
 2026-12-27,San Francisco,0,56.8,50
 2026-12-27,San Francisco,1,56.5,50.0
 2026-12-27,San Francisco,2,56.1,50.0
@@ -2640,7 +2646,7 @@ date,city,hour,guess,so_far
 2026-12-27,San Francisco,11,58.7,51
 2026-12-27,San Francisco,12,57.3,52.0
 2026-12-27,San Francisco,13,57.7,54.0
-2026-12-27,San Francisco,14,56.9,54.0
+2026-12-27,San Francisco,14,58.2,54.0
 2026-12-27,Seattle,0,48.9,41
 2026-12-27,Seattle,1,48.6,42
 2026-12-27,Seattle,2,48.6,43
@@ -2656,6 +2662,7 @@ date,city,hour,guess,so_far
 2026-12-27,Seattle,12,49.1,49.0
 2026-12-27,Seattle,13,51,51
 2026-12-27,Seattle,14,51.0,51.0
+2026-12-27,Seattle,15,51.0,51.0
 2026-12-27,Washington DC,0,46.9,41.0
 2026-12-27,Washington DC,1,45.9,41.0
 2026-12-27,Washington DC,2,46.8,41.0
@@ -2672,3 +2679,4 @@ date,city,hour,guess,so_far
 2026-12-27,Washington DC,14,46.0,46.0
 2026-12-27,Washington DC,15,46.0,46.0
 2026-12-27,Washington DC,16,46.0,46.0
+2026-12-27,Washington DC,17,46.0,46.0
