@@ -104,8 +104,7 @@ jobs:
           WHOP_FORUM: ${{ secrets.WHOP_FORUM }}
         run: |
           python3 results_video.py --due || exit 0
-          command -v ffmpeg >/dev/null || { sudo apt-get update -q; sudo apt-get install -y -q ffmpeg; }
-          python3 -m venv /tmp/video && /tmp/video/bin/pip install -q playwright==1.66.1
+          python3 -m venv /tmp/video && /tmp/video/bin/pip install -q playwright==1.66.1 imageio-ffmpeg==0.6.0      # imageio-ffmpeg is just ffmpeg itself: installing it with apt took 8 minutes
           /tmp/video/bin/python results_video.py || failed=1
           git add discord_state.json                  # remember what was sent, even if a later post failed
           git diff --cached --quiet || { git commit -m "Posted the results video"; git pull --rebase -X theirs origin main; git push; }

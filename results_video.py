@@ -8,9 +8,9 @@ The page it films is discord/video/page.html. The private links and keys come fr
   WHOP_FORUM        optional: the id of one forum (exp_...). Without it, posts go in the Whop's public forum
   python3 results_video.py --due                     exit 0 if a day is waiting, 1 if not (so nothing is installed for no reason)
   python3 results_video.py --make 2026-12-27 a.mp4   make one day's video without posting it
-Needs Chrome, ffmpeg and: pip install playwright
+Needs Chrome and: pip install playwright imageio-ffmpeg (the second only if ffmpeg isn't installed)
 """
-import csv, json, os, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import csv, json, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -21,6 +21,13 @@ ART = HERE / "discord" / "video"
 FPS, CAMERAS = 30, 4
 WHOP, WHOP_VERSION = "https://api.whop.com/api/v1", "2026-11-13-1"
 AGENT = {"User-Agent": "HighCaller/1.0"}
+
+
+def ffmpeg():
+    if shutil.which("ffmpeg"):
+        return "ffmpeg"
+    import imageio_ffmpeg
+    return imageio_ffmpeg.get_ffmpeg_exe()
 
 
 def edges(text):
@@ -136,7 +143,7 @@ def make(day, picks, finals, book, out):
             args += ["-i", str(ART / f"{name}.mp3")]
             mix.append(f"[{i + 2}:a]adelay={round(at * 1000)}:all=1,volume=0.7[s{i}]")
         mix.append("[m]" + "".join(f"[s{i}]" for i in range(len(cues))) + f"amix=inputs={len(cues) + 1}:normalize=0:duration=first,alimiter=limit=0.85[a]")
-        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-framerate", str(FPS), "-i", str(tmp / "%05d.jpg"), *args, "-filter_complex", ";".join(mix),
+        subprocess.run([ffmpeg(), "-nostdin", "-v", "error", "-y", "-framerate", str(FPS), "-i", str(tmp / "%05d.jpg"), *args, "-filter_complex", ";".join(mix),
                         "-map", "0:v", "-map", "[a]", "-t", f"{length:.3f}", "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-maxrate", "2400k", "-bufsize", "4800k",
                         "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
                         "-c:a", "aac", "-ar", "44100", "-b:a", "160k", "-movflags", "+faststart", str(out)], check=True, capture_output=True, timeout=180)
