@@ -2977,7 +2977,7 @@ date,city,hour,guess,so_far
 2026-12-29,Chicago,2,41.5,37.0
 2026-12-29,Chicago,3,41.5,37.0
 2026-12-29,Chicago,4,41.6,37.0
-2026-12-29,Chicago,5,41.6,37.0
+2026-12-29,Chicago,5,41.4,37.0
 2026-12-29,Dallas,0,57.4,41.0
 2026-12-29,Dallas,1,57.4,41.0
 2026-12-29,Dallas,2,57.4,41.0
@@ -2995,18 +2995,19 @@ date,city,hour,guess,so_far
 2026-12-29,Houston,3,60.7,47.0
 2026-12-29,Houston,4,59.5,47.0
 2026-12-29,Houston,5,60.7,47.0
+2026-12-29,Houston,6,60.6,47.0
 2026-12-29,Las Vegas,2,58.0,42.0
 2026-12-29,Las Vegas,3,58.0,42.0
 2026-12-29,Los Angeles,1,63.7,59.0
 2026-12-29,Los Angeles,2,63.6,59.0
-2026-12-29,Los Angeles,3,63.4,59.0
+2026-12-29,Los Angeles,3,63.1,59.0
 2026-12-29,Miami,0,65.9,59.0
 2026-12-29,Miami,1,64.6,59.0
 2026-12-29,Miami,2,65.3,59.0
 2026-12-29,Miami,3,65.3,59.0
 2026-12-29,Miami,4,65.1,59.0
 2026-12-29,Miami,5,65.1,59.0
-2026-12-29,Miami,6,65.2,59.0
+2026-12-29,Miami,6,64.8,59.0
 2026-12-29,Minneapolis,0,34.0,34.0
 2026-12-29,Minneapolis,1,34.0,34.0
 2026-12-29,Minneapolis,2,34.0,34.0
@@ -3018,7 +3019,7 @@ date,city,hour,guess,so_far
 2026-12-29,New Orleans,2,59.3,46.0
 2026-12-29,New Orleans,3,59.2,46.0
 2026-12-29,New Orleans,4,59.1,46.0
-2026-12-29,New Orleans,5,58.7,46.0
+2026-12-29,New Orleans,5,59.1,46.0
 2026-12-29,New York,0,45.7,40.0
 2026-12-29,New York,2,45.7,42
 2026-12-29,New York,3,46.2,43.0
@@ -3030,7 +3031,7 @@ date,city,hour,guess,so_far
 2026-12-29,Oklahoma City,2,54.6,32.0
 2026-12-29,Oklahoma City,3,54.7,32.0
 2026-12-29,Oklahoma City,4,54.5,32.0
-2026-12-29,Oklahoma City,5,54.5,32.0
+2026-12-29,Oklahoma City,5,54.6,32.0
 2026-12-29,Philadelphia,1,47.3,43.0
 2026-12-29,Philadelphia,2,47.3,43.0
 2026-12-29,Philadelphia,3,47.6,43.0
@@ -3050,7 +3051,7 @@ date,city,hour,guess,so_far
 2026-12-29,San Antonio,5,58.9,41.0
 2026-12-29,San Francisco,0,56.3,51
 2026-12-29,San Francisco,2,56.4,51.0
-2026-12-29,San Francisco,3,56.3,51.0
+2026-12-29,San Francisco,3,56.0,51.0
 2026-12-29,Seattle,0,48.9,43
 2026-12-29,Seattle,1,48.9,43.0
 2026-12-29,Seattle,2,48.9,43.0
@@ -3062,3 +3063,4 @@ date,city,hour,guess,so_far
 2026-12-29,Washington DC,4,48.3,43.0
 2026-12-29,Washington DC,5,48.3,43.0
 2026-12-29,Washington DC,6,48.4,43.0
+2026-12-29,Washington DC,7,48.7,43.0
