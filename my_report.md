@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Tuesday, Dec 29 at 09:32 AM Eastern
+Updated Tuesday, Dec 29 at 10:02 AM Eastern
 
 ## Wins and losses
 
@@ -19,11 +19,11 @@ Past nights replayed at five times of day, betting our way at Kalshi's real pric
 
 | Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
 |---|---|---|---|---|
-| 11 AM the day before | 471 of 1312 | 689 of 1312 | 142 of 209 | -2.7% |
-| 3 PM the day before | 471 of 1312 | 709 of 1312 | 136 of 217 | -10.1% |
-| 9 PM the day before | 471 of 1332 | 742 of 1332 | 149 of 228 | -6.0% |
-| 8 AM that day | 496 of 1332 | 809 of 1332 | 118 of 184 | -7.4% |
-| 11 AM that day | 494 of 1312 | 834 of 1312 | 103 of 162 | -8.4% |
+| 11 AM the day before | 471 of 1313 | 689 of 1313 | 142 of 209 | -2.7% |
+| 3 PM the day before | 471 of 1313 | 710 of 1313 | 136 of 217 | -10.1% |
+| 9 PM the day before | 471 of 1333 | 743 of 1333 | 150 of 229 | -5.8% |
+| 8 AM that day | 496 of 1333 | 809 of 1333 | 118 of 184 | -7.4% |
+| 11 AM that day | 494 of 1313 | 835 of 1313 | 104 of 163 | -8.1% |
 
 It trusts its own odds 8% at night and 4% during the day. The rest goes to the bettors. It started at 50%.
 
@@ -82,6 +82,7 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 6 AM | - | 12 of 14 |
 | 7 AM | - | 12 of 14 |
 | 8 AM | - | 5 of 6 |
+| 9 AM | - | 0 of 1 |
 
 ## Best time to bet
 
