@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Tuesday, Dec 29 at 02:31 AM Eastern
+Updated Tuesday, Dec 29 at 03:01 AM Eastern
 
 ## Wins and losses
 
@@ -31,7 +31,7 @@ It trusts its own odds 8% at night and 4% during the day. The rest goes to the b
 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
-| New York | 14 | 193 | -1.7° | 0% |
+| New York | 14 | 194 | -1.7° | 0% |
 | Chicago | 13 | 202 | -1.4° | 0% |
 | Miami | 14 | 212 | -0.4° | 0% |
 | Los Angeles | 13 | 163 | -0.8° | 0% |
@@ -49,8 +49,8 @@ Every hour we guess each city's high without showing it, then grade it once the 
 | Dallas | 19 | 10 | 1.2° | +0.0° |
 | Denver | 17 | 10 | 1.6° | +0.6° |
 | Houston | 19 | 9 | 1.0° | -0.1° |
-| Las Vegas | 17 | 9 | 0.8° | -0.2° |
-| Los Angeles | 17 | 9 | 1.3° | +0.2° |
+| Las Vegas | 17 | 10 | 0.8° | -0.2° |
+| Los Angeles | 17 | 10 | 1.3° | +0.2° |
 | Miami | 19 | 10 | 1.0° | +0.1° |
 | Minneapolis | 19 | 10 | 2.3° | +0.9° |
 | New Orleans | 18 | 9 | 1.1° | +0.2° |
@@ -59,8 +59,8 @@ Every hour we guess each city's high without showing it, then grade it once the 
 | Philadelphia | 19 | 10 | 1.1° | +0.4° |
 | Phoenix | 18 | 10 | 0.8° | +0.2° |
 | San Antonio | 19 | 10 | 1.8° | +0.7° |
-| San Francisco | 17 | 9 | 1.7° | -0.1° |
-| Seattle | 17 | 9 | 1.1° | +0.5° |
+| San Francisco | 17 | 10 | 1.6° | -0.2° |
+| Seattle | 17 | 10 | 1.3° | +0.6° |
 | Washington DC | 19 | 10 | 1.2° | +0.5° |
 
 ## Hour by hour
@@ -72,9 +72,10 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 8 PM (night before) | - | 20 of 20 |
 | 9 PM (night before) | - | 19 of 20 |
 | 10 PM (night before) | - | 19 of 20 |
-| 11 PM (night before) | - | 15 of 16 |
-| 12 AM | - | 8 of 9 |
-| 1 AM | - | 1 of 2 |
+| 11 PM (night before) | - | 19 of 20 |
+| 12 AM | - | 13 of 14 |
+| 1 AM | - | 5 of 6 |
+| 2 AM | - | 1 of 2 |
 
 ## Best time to bet
 
