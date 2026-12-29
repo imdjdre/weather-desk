@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Tuesday, Dec 29 at 12:02 AM Eastern
+Updated Tuesday, Dec 29 at 01:14 AM Eastern
 
 ## Wins and losses
 
@@ -31,9 +31,9 @@ It trusts its own odds 8% at night and 4% during the day. The rest goes to the b
 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
-| New York | 13 | 193 | -1.7° | 0% |
+| New York | 14 | 193 | -1.7° | 0% |
 | Chicago | 13 | 202 | -1.4° | 0% |
-| Miami | 13 | 212 | -0.4° | 0% |
+| Miami | 14 | 212 | -0.4° | 0% |
 | Los Angeles | 13 | 163 | -0.8° | 0% |
 
 ## Hidden hourly guesses
@@ -43,22 +43,22 @@ Every hour we guess each city's high without showing it, then grade it once the 
 | City | Hours learned | Days graded | Usual miss | Average fix |
 |---|---|---|---|---|
 | Atlanta | 20 | 10 | 1.2° | +0.1° |
-| Austin | 19 | 9 | 1.4° | +0.1° |
+| Austin | 19 | 10 | 1.3° | +0.1° |
 | Boston | 19 | 10 | 1.4° | +0.5° |
-| Chicago | 18 | 9 | 1.1° | +0.4° |
-| Dallas | 19 | 9 | 1.3° | -0.0° |
+| Chicago | 18 | 10 | 1.1° | +0.4° |
+| Dallas | 19 | 10 | 1.2° | +0.0° |
 | Denver | 17 | 9 | 1.5° | +0.5° |
 | Houston | 19 | 9 | 1.0° | -0.1° |
 | Las Vegas | 17 | 9 | 0.8° | -0.2° |
 | Los Angeles | 17 | 9 | 1.3° | +0.2° |
 | Miami | 19 | 10 | 1.0° | +0.1° |
-| Minneapolis | 19 | 9 | 2.4° | +0.9° |
-| New Orleans | 18 | 8 | 1.1° | +0.1° |
+| Minneapolis | 19 | 10 | 2.3° | +0.9° |
+| New Orleans | 18 | 9 | 1.1° | +0.2° |
 | New York | 19 | 10 | 0.9° | +0.3° |
-| Oklahoma City | 19 | 9 | 1.4° | +0.3° |
+| Oklahoma City | 19 | 10 | 1.4° | +0.3° |
 | Philadelphia | 19 | 10 | 1.1° | +0.4° |
 | Phoenix | 18 | 9 | 0.8° | +0.2° |
-| San Antonio | 19 | 9 | 1.5° | +0.5° |
+| San Antonio | 19 | 10 | 1.8° | +0.7° |
 | San Francisco | 17 | 9 | 1.7° | -0.1° |
 | Seattle | 17 | 9 | 1.1° | +0.5° |
 | Washington DC | 19 | 10 | 1.2° | +0.5° |
@@ -70,9 +70,10 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | Hour | Main bets ahead | Practice bets ahead |
 |---|---|---|
 | 8 PM (night before) | - | 20 of 20 |
-| 9 PM (night before) | - | 15 of 16 |
-| 10 PM (night before) | - | 13 of 14 |
-| 11 PM (night before) | - | 5 of 6 |
+| 9 PM (night before) | - | 19 of 20 |
+| 10 PM (night before) | - | 15 of 16 |
+| 11 PM (night before) | - | 13 of 14 |
+| 12 AM | - | 3 of 4 |
 
 ## Best time to bet
 

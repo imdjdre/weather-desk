@@ -2953,3 +2953,7 @@ date,city,hour,guess,so_far
 2026-12-28,Washington DC,16,46.0,46.0
 2026-12-28,Washington DC,17,46.0,46.0
 2026-12-28,Washington DC,18,46.0,46.0
+2026-12-29,Boston,0,50,50
+2026-12-29,Miami,0,66.2,59
+2026-12-29,New York,0,45.9,40
+2026-12-29,Washington DC,0,47.5,43
