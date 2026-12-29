@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Tuesday, Dec 29 at 01:14 AM Eastern
+Updated Tuesday, Dec 29 at 02:31 AM Eastern
 
 ## Wins and losses
 
@@ -47,7 +47,7 @@ Every hour we guess each city's high without showing it, then grade it once the 
 | Boston | 19 | 10 | 1.4° | +0.5° |
 | Chicago | 18 | 10 | 1.1° | +0.4° |
 | Dallas | 19 | 10 | 1.2° | +0.0° |
-| Denver | 17 | 9 | 1.5° | +0.5° |
+| Denver | 17 | 10 | 1.6° | +0.6° |
 | Houston | 19 | 9 | 1.0° | -0.1° |
 | Las Vegas | 17 | 9 | 0.8° | -0.2° |
 | Los Angeles | 17 | 9 | 1.3° | +0.2° |
@@ -57,7 +57,7 @@ Every hour we guess each city's high without showing it, then grade it once the 
 | New York | 19 | 10 | 0.9° | +0.3° |
 | Oklahoma City | 19 | 10 | 1.4° | +0.3° |
 | Philadelphia | 19 | 10 | 1.1° | +0.4° |
-| Phoenix | 18 | 9 | 0.8° | +0.2° |
+| Phoenix | 18 | 10 | 0.8° | +0.2° |
 | San Antonio | 19 | 10 | 1.8° | +0.7° |
 | San Francisco | 17 | 9 | 1.7° | -0.1° |
 | Seattle | 17 | 9 | 1.1° | +0.5° |
@@ -71,9 +71,10 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 |---|---|---|
 | 8 PM (night before) | - | 20 of 20 |
 | 9 PM (night before) | - | 19 of 20 |
-| 10 PM (night before) | - | 15 of 16 |
-| 11 PM (night before) | - | 13 of 14 |
-| 12 AM | - | 3 of 4 |
+| 10 PM (night before) | - | 19 of 20 |
+| 11 PM (night before) | - | 15 of 16 |
+| 12 AM | - | 8 of 9 |
+| 1 AM | - | 1 of 2 |
 
 ## Best time to bet
 
