@@ -3242,6 +3242,17 @@ date,city,hour,guess,so_far
 2026-12-29,Washington DC,14,50.0,50.0
 2026-12-29,Washington DC,15,50.0,50.0
 2026-12-29,Washington DC,16,50.0,50.0
+2026-12-30,Austin,0,65.8,35
+2026-12-30,Boston,1,36.5,34
+2026-12-30,Dallas,0,61.2,44
+2026-12-30,Houston,0,63.0,47
 2026-12-30,Miami,0,64.8,59.0
+2026-12-30,Miami,1,65.4,59.0
+2026-12-30,Minneapolis,0,34.3,32
+2026-12-30,New Orleans,0,56.9,46
+2026-12-30,New York,1,41.1,39
 2026-12-30,Philadelphia,0,42.9,41.0
+2026-12-30,Philadelphia,2,42.9,41.0
+2026-12-30,San Antonio,0,65.0,44
 2026-12-30,Washington DC,0,46.3,39.0
+2026-12-30,Washington DC,1,46.3,39.0
