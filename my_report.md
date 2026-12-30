@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Tuesday, Dec 29 at 07:55 PM Eastern
+Updated Tuesday, Dec 29 at 08:20 PM Eastern
 
 ## Wins and losses
 
@@ -31,7 +31,7 @@ It trusts its own odds 8% at night and 4% during the day. The rest goes to the b
 
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
-| New York | 14 | 209 | -1.6° | 0% |
+| New York | 14 | 210 | -1.6° | 0% |
 | Chicago | 14 | 216 | -1.5° | 0% |
 | Miami | 14 | 228 | -0.4° | 0% |
 | Los Angeles | 14 | 175 | -0.8° | 0% |
@@ -91,9 +91,13 @@ What the same rule would have done at other times.
 | 12-30 | Oklahoma City | No on 60° to 61° | 96¢ | waiting |
 | 12-30 | New York | No on 44° to 45° | 69¢ | waiting |
 | 12-30 | New Orleans | No on 56° to 57° | 78¢ | waiting |
+| 12-30 | Minneapolis | No on 32° to 33° | 85¢ | waiting |
+| 12-30 | Miami | No on 67° to 68° | 74¢ | waiting |
 | 12-30 | Los Angeles | Yes on 65° to 66° | 23¢ | waiting |
 | 12-30 | Las Vegas | No on 60° to 61° | 66¢ | waiting |
+| 12-30 | Houston | No on 62° or below | 98¢ | waiting |
 | 12-30 | Denver | No on 57° to 58° | 69¢ | waiting |
+| 12-30 | Dallas | No on 61° to 62° | 58¢ | waiting |
 | 12-30 | Chicago | No on 41° to 42° | 78¢ | waiting |
 | 12-30 | Boston | No on 37° to 38° | 56¢ | waiting |
 | 12-30 | Austin | No on 69° to 70° | 87¢ | waiting |
@@ -141,7 +145,3 @@ What the same rule would have done at other times.
 | 12-27 | Washington DC | No on 44° to 45° | 75¢ | **won** |
 | 12-27 | Seattle | No on 53° to 54° | 84¢ | **won** |
 | 12-27 | San Francisco | No on 55° or below | 66¢ | lost |
-| 12-27 | San Antonio | No on 66° to 67° | 77¢ | **won** |
-| 12-27 | Phoenix | No on 71° to 72° | 59¢ | lost |
-| 12-27 | Philadelphia | No on 45° or below | 88¢ | **won** |
-| 12-27 | Oklahoma City | No on 56° to 57° | 74¢ | **won** |
