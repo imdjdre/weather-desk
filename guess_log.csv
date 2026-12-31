@@ -3552,7 +3552,7 @@ date,city,hour,guess,so_far
 2026-12-31,Chicago,4,41.8,29.0
 2026-12-31,Chicago,5,41.9,31.0
 2026-12-31,Chicago,6,41.9,32
-2026-12-31,Chicago,7,42.4,32.0
+2026-12-31,Chicago,7,42.5,33
 2026-12-31,Dallas,0,66.8,49.0
 2026-12-31,Dallas,1,66.6,49.0
 2026-12-31,Dallas,2,66.8,49.0
@@ -3560,7 +3560,7 @@ date,city,hour,guess,so_far
 2026-12-31,Dallas,4,66.8,49.0
 2026-12-31,Dallas,5,66.8,49.0
 2026-12-31,Dallas,6,67.1,51
-2026-12-31,Dallas,7,67.5,52
+2026-12-31,Dallas,7,67.2,52.0
 2026-12-31,Denver,1,57.8,39.0
 2026-12-31,Denver,2,58.7,39.0
 2026-12-31,Denver,3,57.8,39.0
@@ -3577,7 +3577,7 @@ date,city,hour,guess,so_far
 2026-12-31,Las Vegas,1,60.3,54.0
 2026-12-31,Las Vegas,2,60.3,54.0
 2026-12-31,Las Vegas,3,60.3,54.0
-2026-12-31,Las Vegas,4,61.9,54.0
+2026-12-31,Las Vegas,4,62.9,54.0
 2026-12-31,Los Angeles,0,63.3,63
 2026-12-31,Los Angeles,1,63.7,63.0
 2026-12-31,Los Angeles,2,63.7,63.0
@@ -3600,6 +3600,7 @@ date,city,hour,guess,so_far
 2026-12-31,Minneapolis,4,36.6,27.0
 2026-12-31,Minneapolis,5,36.6,27.0
 2026-12-31,Minneapolis,6,36.3,27.0
+2026-12-31,Minneapolis,7,36.2,27.0
 2026-12-31,New Orleans,0,61.3,43
 2026-12-31,New Orleans,1,61.3,43.0
 2026-12-31,New Orleans,2,61.3,43.0
@@ -3622,6 +3623,7 @@ date,city,hour,guess,so_far
 2026-12-31,Oklahoma City,4,63.7,44.0
 2026-12-31,Oklahoma City,5,63.6,44.0
 2026-12-31,Oklahoma City,6,63.4,44.0
+2026-12-31,Oklahoma City,7,63.4,44.0
 2026-12-31,Philadelphia,0,44.6,34.0
 2026-12-31,Philadelphia,1,45.2,34.0
 2026-12-31,Philadelphia,2,44.8,34.0
@@ -3636,6 +3638,7 @@ date,city,hour,guess,so_far
 2026-12-31,Phoenix,3,69.0,55.0
 2026-12-31,Phoenix,4,69.0,55.0
 2026-12-31,Phoenix,5,69.5,55.0
+2026-12-31,Phoenix,7,69.8,55.0
 2026-12-31,San Antonio,0,71.2,54.0
 2026-12-31,San Antonio,1,71.5,54.0
 2026-12-31,San Antonio,2,71.5,54.0
@@ -3654,7 +3657,7 @@ date,city,hour,guess,so_far
 2026-12-31,Seattle,2,46.6,42.0
 2026-12-31,Seattle,3,46.8,42.0
 2026-12-31,Seattle,4,46.7,42.0
-2026-12-31,Seattle,5,46.4,42.0
+2026-12-31,Seattle,5,46.5,42.0
 2026-12-31,Washington DC,0,46.5,34.0
 2026-12-31,Washington DC,1,47.0,35.0
 2026-12-31,Washington DC,3,46.7,35.0
