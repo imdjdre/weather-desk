@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Wednesday, Dec 30 at 09:03 PM Eastern
+Updated Wednesday, Dec 30 at 09:32 PM Eastern
 
 ## Wins and losses
 
@@ -33,7 +33,7 @@ It trusts its own odds 8% at night and 4% during the day. The rest goes to the b
 |---|---|---|---|---|
 | New York | 15 | 225 | -1.5° | 0% |
 | Chicago | 15 | 230 | -1.7° | 0% |
-| Miami | 15 | 248 | -0.4° | 0% |
+| Miami | 15 | 249 | -0.4° | 0% |
 | Los Angeles | 15 | 191 | -0.7° | 0% |
 
 ## Hidden hourly guesses
@@ -98,6 +98,7 @@ What the same rule would have done at other times.
 | 12-31 | Miami | No on 72° to 73° | 65¢ | waiting |
 | 12-31 | Los Angeles | No on 63° or below | 70¢ | waiting |
 | 12-31 | Las Vegas | No on 64° to 65° | 80¢ | waiting |
+| 12-31 | Houston | No on 70° or below | 90¢ | waiting |
 | 12-31 | Denver | No on 63° to 64° | 91¢ | waiting |
 | 12-31 | Dallas | No on 68° to 69° | 75¢ | waiting |
 | 12-31 | Chicago | No on 43° or below | 74¢ | waiting |
@@ -145,4 +146,3 @@ What the same rule would have done at other times.
 | 12-29 | Austin | No on 58° to 59° | 74¢ | lost |
 | 12-29 | Atlanta | No on 46° or below | 90¢ | **won** |
 | 12-28 | Washington DC | No on 44° to 45° | 61¢ | **won** |
-| 12-28 | Seattle | No on 52° to 53° | 80¢ | **won** |
