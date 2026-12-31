@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Thursday, Dec 31 at 08:34 AM Eastern
+Updated Thursday, Dec 31 at 09:02 AM Eastern
 
 ## Wins and losses
 
@@ -11,7 +11,7 @@ Updated Thursday, Dec 31 at 08:34 AM Eastern
 | Hidden practice bets | 200 | 83 | -$20.31 |
 | Test replay of 69 old nights (not your record) | 0 | 2 | -$1.31 |
 
-Average miss: 1.87° before learning, 1.87° after. Corrections are on.
+Average miss: 1.87° before learning, 1.88° after. Corrections are on.
 
 ## When to release
 
@@ -19,11 +19,11 @@ Past nights replayed at five times of day, betting our way at Kalshi's real pric
 
 | Release at | Our favorite right | Bettors' favorite right | Bets won | Return on money bet |
 |---|---|---|---|---|
-| 11 AM the day before | 481 of 1346 | 704 of 1346 | 143 of 211 | -3.0% |
-| 3 PM the day before | 481 of 1346 | 727 of 1346 | 137 of 220 | -10.7% |
-| 9 PM the day before | 482 of 1366 | 763 of 1366 | 150 of 231 | -6.5% |
-| 8 AM that day | 508 of 1366 | 832 of 1366 | 119 of 185 | -7.1% |
-| 11 AM that day | 508 of 1346 | 859 of 1346 | 105 of 164 | -7.8% |
+| 11 AM the day before | 481 of 1351 | 706 of 1351 | 143 of 212 | -3.4% |
+| 3 PM the day before | 481 of 1351 | 730 of 1351 | 137 of 220 | -10.7% |
+| 9 PM the day before | 484 of 1371 | 766 of 1371 | 150 of 231 | -6.5% |
+| 8 AM that day | 510 of 1371 | 834 of 1371 | 119 of 185 | -7.1% |
+| 11 AM that day | 511 of 1351 | 862 of 1351 | 105 of 164 | -7.8% |
 
 It trusts its own odds 8% at night and 4% during the day. The rest goes to the bettors. It started at 50%.
 
@@ -32,8 +32,8 @@ It trusts its own odds 8% at night and 4% during the day. The rest goes to the b
 | City | Days | Hours | They run warm by | How much we listen |
 |---|---|---|---|---|
 | New York | 16 | 229 | -1.5° | 0% |
-| Chicago | 16 | 234 | -1.7° | 0% |
-| Miami | 16 | 252 | -0.4° | 75% |
+| Chicago | 16 | 235 | -1.7° | 0% |
+| Miami | 16 | 253 | -0.4° | 75% |
 | Los Angeles | 16 | 194 | -0.7° | 0% |
 
 ## Hidden hourly guesses
@@ -78,9 +78,10 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 2 AM | - | 18 of 19 |
 | 3 AM | - | 17 of 19 |
 | 4 AM | - | 17 of 19 |
-| 5 AM | - | 13 of 15 |
+| 5 AM | - | 15 of 17 |
 | 6 AM | - | 12 of 14 |
-| 7 AM | - | 5 of 6 |
+| 7 AM | - | 8 of 10 |
+| 8 AM | - | 2 of 2 |
 
 ## Best time to bet
 
