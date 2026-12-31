@@ -1,17 +1,17 @@
 # High Caller: my private report
 
-Updated Thursday, Dec 31 at 10:02 AM Eastern
+Updated Thursday, Dec 31 at 10:33 AM Eastern
 
 ## Wins and losses
 
 | Bets | Won | Lost | Per $1 contract |
 |---|---|---|---|
 | Main bets (public) | 5 | 5 | -$0.66 |
-| Picks of the day (on the site) | 59 | 15 | +$0.94 |
-| Hidden practice bets | 202 | 83 | -$19.71 |
+| Picks of the day (on the site) | 60 | 15 | +$1.09 |
+| Hidden practice bets | 205 | 84 | -$19.33 |
 | Test replay of 69 old nights (not your record) | 0 | 2 | -$1.31 |
 
-Average miss: 1.87° before learning, 1.87° after. Corrections are on.
+Average miss: 1.86° before learning, 1.87° after. Corrections are on.
 
 ## When to release
 
@@ -81,7 +81,7 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | 5 AM | - | 17 of 19 |
 | 6 AM | - | 14 of 16 |
 | 7 AM | - | 12 of 14 |
-| 8 AM | - | 7 of 8 |
+| 8 AM | - | 9 of 10 |
 
 ## Best time to bet
 
@@ -90,8 +90,8 @@ What the same rule would have done at other times.
 | If we had bet at | Won | Lost | Per $1 contract |
 |---|---|---|---|
 | 9 PM the night before | 3 | 1 | +$0.21 |
-| 8 AM | 15 | 4 | +$1.31 |
-| 11 AM | 25 | 14 | +$2.01 |
+| 8 AM | 14 | 4 | +$1.16 |
+| 11 AM | 26 | 14 | +$2.09 |
 | 2 PM | 2 | 15 | -$3.60 |
 
 ## Practice bets
@@ -118,8 +118,8 @@ What the same rule would have done at other times.
 | 12-31 | Austin | No on 75° to 76° | 90¢ | waiting |
 | 12-31 | Atlanta | No on 55° to 56° | 76¢ | waiting |
 | 12-30 | Washington DC | Yes on 46° to 47° | 30¢ | lost |
-| 12-30 | Seattle | No on 45° to 46° | 75¢ | waiting |
-| 12-30 | San Francisco | No on 62° to 63° | 91¢ | waiting |
+| 12-30 | Seattle | No on 45° to 46° | 75¢ | **won** |
+| 12-30 | San Francisco | No on 62° to 63° | 91¢ | **won** |
 | 12-30 | San Antonio | No on 68° to 69° | 70¢ | lost |
 | 12-30 | Phoenix | No on 67° to 68° | 67¢ | **won** |
 | 12-30 | Philadelphia | No on 47° to 48° | 94¢ | **won** |
@@ -128,8 +128,8 @@ What the same rule would have done at other times.
 | 12-30 | New Orleans | No on 56° to 57° | 78¢ | **won** |
 | 12-30 | Minneapolis | No on 32° to 33° | 85¢ | lost |
 | 12-30 | Miami | No on 67° to 68° | 74¢ | **won** |
-| 12-30 | Los Angeles | Yes on 65° to 66° | 23¢ | waiting |
-| 12-30 | Las Vegas | No on 60° to 61° | 66¢ | waiting |
+| 12-30 | Los Angeles | Yes on 65° to 66° | 23¢ | lost |
+| 12-30 | Las Vegas | No on 60° to 61° | 66¢ | **won** |
 | 12-30 | Houston | No on 62° or below | 98¢ | **won** |
 | 12-30 | Denver | No on 57° to 58° | 69¢ | **won** |
 | 12-30 | Dallas | No on 61° to 62° | 58¢ | **won** |
