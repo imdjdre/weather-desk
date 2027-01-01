@@ -15,6 +15,7 @@ The page it films is discord/video/page.html. The private links and keys come fr
 Needs Chrome and: pip install playwright imageio-ffmpeg (the second only if ffmpeg isn't installed)
 """
 import csv, functools, json, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -23,6 +24,7 @@ import discord_post as dp
 HERE = Path(__file__).resolve().parent
 ART = HERE / "discord" / "video"
 DAILY = False                 # True: a video for every day as well as the week
+TO_WHOP = False               # True once WHOP_KEY is a key Whop takes pictures from. An account key isn't: trying it only uploaded files for nothing
 FPS, CAMERAS = 30, 4
 WHOP, WHOP_VERSION = "https://api.whop.com/api/v1", "2026-11-13-1"
 AGENT = {"User-Agent": "HighCaller/1.0"}
@@ -51,13 +53,12 @@ def reports(city, year):
     """A city's official daily highs from the National Weather Service reports: {"2026-12-27": (high, when it happened)}. Empty if they can't be read."""
     station = re.search(r'"' + re.escape(city) + r'":\s*\("[A-Z]+",\s*"(K[A-Z]{3})"', (HERE / "weather_desk.py").read_text(encoding="utf-8"))
     url = f"https://mesonet.agron.iastate.edu/json/cli.py?station={station[1]}&year={year}"
-    for go in range(3):                                      # it drops a request now and then
+    for go in range(2):                                      # it drops a request now and then, and some days it's down for a while
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=20) as reply:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=12) as reply:
                 return {x["valid"]: (int(x["high"]), clock(x.get("high_time"))) for x in json.load(reply)["results"] if str(x.get("high")).lstrip("-").isdigit()}
         except Exception as problem:
             print(f"No official highs for {city} (try {go + 1}): {type(problem).__name__}")
-            time.sleep(2 * go + 1)
     return {}
 
 
@@ -115,6 +116,8 @@ def week_of(day):
 
 def week_data(week, graded, book):
     won, total = (sum(book[d][i] for d in week) for i in (0, 1))
+    with ThreadPoolExecutor(8) as crew:                      # all cities at once, so a slow source can't use up the step's time
+        list(crew.map(lambda c: reports(*c), {(r["city"], d.year) for d in week for r in graded[d][0]}))
     close = []                                               # the wins that came down to the fewest degrees, one per city
     for d in week:
         close += [dict(p, date=f"{d:%A}, {d:%b} {d.day}") for p in pick_data(d, *graded[d]) if p["by"] and len(p["pts"]) > 5]
@@ -222,7 +225,7 @@ def waiting(sent, graded, today):
     """The posts still to make, as (kind, day). Only the last few days, so turning something on doesn't post old ones."""
     test = "test:" if os.environ.get("DISCORD_TEST") else ""
     discord = bool(os.environ.get("DISCORD_TEST") or os.environ.get("DISCORD_RESULTS"))
-    on_whop = bool((os.environ.get("WHOP_KEY") or "").strip())
+    on_whop = TO_WHOP and bool((os.environ.get("WHOP_KEY") or "").strip())
     out = []
     for d in sorted(graded):
         if d >= today - timedelta(days=1):
