@@ -3859,7 +3859,7 @@ date,city,hour,guess,so_far
 2027-01-01,Austin,10,77.2,68.0
 2027-01-01,Austin,11,77.6,71
 2027-01-01,Austin,12,78.9,74.0
-2027-01-01,Austin,14,79.0,77.0
+2027-01-01,Austin,14,79.1,77.0
 2027-01-01,Boston,0,40.3,32.0
 2027-01-01,Boston,1,40.2,32.0
 2027-01-01,Boston,2,40.2,32.0
@@ -4002,7 +4002,7 @@ date,city,hour,guess,so_far
 2027-01-01,New York,11,43.1,42
 2027-01-01,New York,12,43,43
 2027-01-01,New York,13,44.4,44.0
-2027-01-01,New York,14,44.0,44.0
+2027-01-01,New York,14,44.4,44.0
 2027-01-01,Oklahoma City,0,62.3,47
 2027-01-01,Oklahoma City,1,63.5,48
 2027-01-01,Oklahoma City,2,63.5,48.0
@@ -4014,7 +4014,7 @@ date,city,hour,guess,so_far
 2027-01-01,Oklahoma City,9,62.8,48.0
 2027-01-01,Oklahoma City,10,62.7,50.0
 2027-01-01,Oklahoma City,12,63.4,60.0
-2027-01-01,Oklahoma City,13,64.1,62.0
+2027-01-01,Oklahoma City,13,63.7,62.0
 2027-01-01,Philadelphia,1,46.0,32.0
 2027-01-01,Philadelphia,2,46.0,32.0
 2027-01-01,Philadelphia,3,45.3,32.0
@@ -4027,7 +4027,7 @@ date,city,hour,guess,so_far
 2027-01-01,Philadelphia,11,45.9,42
 2027-01-01,Philadelphia,12,45.4,43
 2027-01-01,Philadelphia,13,46.1,45.0
-2027-01-01,Philadelphia,14,46.0,46.0
+2027-01-01,Philadelphia,14,46.1,46.0
 2027-01-01,Phoenix,0,73.1,53.0
 2027-01-01,Phoenix,1,73.1,53.0
 2027-01-01,Phoenix,2,74.1,53.0
@@ -4062,7 +4062,7 @@ date,city,hour,guess,so_far
 2027-01-01,San Francisco,8,53.6,52.0
 2027-01-01,San Francisco,9,52.6,52.0
 2027-01-01,San Francisco,10,52.6,52.0
-2027-01-01,San Francisco,11,52.8,52.0
+2027-01-01,San Francisco,11,52.9,52.0
 2027-01-01,Seattle,1,45.2,41.0
 2027-01-01,Seattle,2,45.3,41.0
 2027-01-01,Seattle,3,45.6,41.0
