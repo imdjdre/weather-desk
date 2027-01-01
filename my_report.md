@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Thursday, Dec 31 at 07:56 PM Eastern
+Updated Thursday, Dec 31 at 08:31 PM Eastern
 
 ## Wins and losses
 
@@ -88,6 +88,7 @@ What the same rule would have done at other times.
 | 01-01 | Washington DC | No on 47° to 48° | 82¢ | waiting |
 | 01-01 | Seattle | No on 49° to 50° | 68¢ | waiting |
 | 01-01 | San Francisco | No on 55° to 56° | 73¢ | waiting |
+| 01-01 | San Antonio | No on 79° to 80° | 70¢ | waiting |
 | 01-01 | Phoenix | No on 74° to 75° | 86¢ | waiting |
 | 01-01 | Philadelphia | No on 45° to 46° | 77¢ | waiting |
 | 01-01 | Oklahoma City | No on 65° to 66° | 79¢ | waiting |
@@ -144,4 +145,3 @@ What the same rule would have done at other times.
 | 12-30 | Austin | No on 69° to 70° | 87¢ | **won** |
 | 12-30 | Atlanta | No on 52° to 53° | 61¢ | lost |
 | 12-29 | Washington DC | No on 51° to 52° | 78¢ | lost |
-| 12-29 | Seattle | No on 53° to 54° | 79¢ | **won** |
