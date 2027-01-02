@@ -7,7 +7,6 @@ The page it films is discord/video/page.html. The private links and keys come fr
   DISCORD_RESULTS   the results channel, same link the picture uses (DISCORD_TEST sends it there instead)
   WHOP_KEY          the API key of a Whop app that may post in forums (Whop refuses pictures and videos from an account key, seen Dec 28).
                     Nothing goes to Whop until this is saved
-  WHOP_ACCOUNT      optional, not secret: the Whop's own id (biz_...), for a key that can't look it up
   WHOP_FORUM        optional: the id of one forum (exp_...). Without it, posts go in the Whop's public forum
   python3 results_video.py --due                     exit 0 if a day is waiting, 1 if not (so nothing is installed for no reason)
   python3 results_video.py --make 2026-12-27 a.mp4   make one day's video without posting it
@@ -24,7 +23,8 @@ import discord_post as dp
 HERE = Path(__file__).resolve().parent
 ART = HERE / "discord" / "video"
 DAILY = False                 # True: a video for every day as well as the week
-TO_WHOP = False               # True once WHOP_KEY is a key Whop takes pictures from. An account key isn't: trying it only uploaded files for nothing
+TO_WHOP = True                # False: nothing goes to Whop
+WHOP_ACCOUNT = "biz_ybdJnj7N999ckf"                          # High Caller's own id on Whop, not a secret
 FPS, CAMERAS = 30, 4
 WHOP, WHOP_VERSION = "https://api.whop.com/api/v1", "2026-11-13-1"
 AGENT = {"User-Agent": "HighCaller/1.0"}
@@ -184,10 +184,17 @@ def make(data, day, out):
     return Path(out)
 
 
+def whop_key():
+    """The key itself, even if it was saved the way Whop's copy button gives it: WHOP_API_KEY="apik_..." with more lines around it."""
+    saved = os.environ.get("WHOP_KEY") or ""
+    found = re.search(r"WHOP_API_KEY\s*=\s*[\"']?([^\s\"']+)", saved)
+    return found[1] if found else saved.strip()
+
+
 def whop(path, body=None):
     """One call to Whop. The error says what Whop answered, never the key."""
     req = urllib.request.Request(WHOP + path, data=None if body is None else json.dumps(body).encode(),
-                                 headers={**AGENT, "Authorization": "Bearer " + os.environ["WHOP_KEY"].strip(), "Api-Version-Date": WHOP_VERSION, "Content-Type": "application/json"})
+                                 headers={**AGENT, "Authorization": "Bearer " + whop_key(), "Api-Version-Date": WHOP_VERSION, "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=30) as reply:
             return json.load(reply)
@@ -217,7 +224,7 @@ def whop_post(title, text, files):
     if forum:
         body["experience_id"] = forum
     else:
-        body.update(experience_id="public", account_id=(os.environ.get("WHOP_ACCOUNT") or "").strip() or whop("/accounts/me")["id"], visibility="globally_visible")
+        body.update(experience_id="public", account_id=WHOP_ACCOUNT, visibility="globally_visible")
     whop("/forum_posts", body)
 
 
@@ -225,7 +232,7 @@ def waiting(sent, graded, today):
     """The posts still to make, as (kind, day). Only the last few days, so turning something on doesn't post old ones."""
     test = "test:" if os.environ.get("DISCORD_TEST") else ""
     discord = bool(os.environ.get("DISCORD_TEST") or os.environ.get("DISCORD_RESULTS"))
-    on_whop = TO_WHOP and bool((os.environ.get("WHOP_KEY") or "").strip())
+    on_whop = TO_WHOP and bool(whop_key())
     out = []
     for d in sorted(graded):
         if d >= today - timedelta(days=1):
