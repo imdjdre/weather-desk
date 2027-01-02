@@ -1,0 +1,18 @@
+name: Whop profile picture
+
+# Run by hand, only to put discord/hc_results_pfp.png on the account that posts results to Whop.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  picture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 results_video.py --whop-picture
+        env:
+          WHOP_KEY: ${{ secrets.WHOP_KEY }}
