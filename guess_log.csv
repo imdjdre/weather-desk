@@ -4137,3 +4137,5 @@ date,city,hour,guess,so_far
 2027-01-01,Washington DC,16,48.0,48.0
 2027-01-01,Washington DC,17,48.0,48.0
 2027-01-01,Washington DC,18,48.0,48.0
+2027-01-02,Dallas,0,73.1,59
+2027-01-02,Washington DC,1,43.2,41
