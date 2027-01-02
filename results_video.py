@@ -231,10 +231,12 @@ def whop_post(title, text, files):
 
 def whop_picture():
     """Put the HC Results picture on the account that posts to Whop. Names that account, so nobody else's picture can change."""
+    picture = whop_file(HERE / "discord" / "hc_results_pfp.png")
+    print("Whop has the picture as", picture["id"])        # Whop's support can set it from this id when the app's key may not
     who = whop(f"/users/{WHOP_POSTER}?account_id={WHOP_ACCOUNT}")
     if who.get("username") != WHOP_POSTER:
         raise RuntimeError("That isn't the posting account, so nothing was changed")
-    whop(f"/users/{who['id']}?account_id={WHOP_ACCOUNT}", {"profile_picture": whop_file(HERE / "discord" / "hc_results_pfp.png")}, "PATCH")
+    whop(f"/users/{who['id']}?account_id={WHOP_ACCOUNT}", {"profile_picture": picture}, "PATCH")
 
 
 def waiting(sent, graded, today):
