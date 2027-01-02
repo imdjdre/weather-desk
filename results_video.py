@@ -25,6 +25,7 @@ ART = HERE / "discord" / "video"
 DAILY = False                 # True: a video for every day as well as the week
 TO_WHOP = True                # False: nothing goes to Whop
 WHOP_ACCOUNT = "biz_ybdJnj7N999ckf"                          # High Caller's own id on Whop, not a secret
+WHOP_POSTER = "highcallerresults-agent"                       # the Whop app's account, which the posts come from
 FPS, CAMERAS = 30, 4
 WHOP, WHOP_VERSION = "https://api.whop.com/api/v1", "2026-11-13-1"
 AGENT = {"User-Agent": "HighCaller/1.0"}
@@ -191,15 +192,15 @@ def whop_key():
     return found[1] if found else saved.strip()
 
 
-def whop(path, body=None):
+def whop(path, body=None, method=None):
     """One call to Whop. The error says what Whop answered, never the key."""
-    req = urllib.request.Request(WHOP + path, data=None if body is None else json.dumps(body).encode(),
+    req = urllib.request.Request(WHOP + path, data=None if body is None else json.dumps(body).encode(), method=method,
                                  headers={**AGENT, "Authorization": "Bearer " + whop_key(), "Api-Version-Date": WHOP_VERSION, "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=30) as reply:
             return json.load(reply)
     except urllib.error.HTTPError as problem:
-        raise RuntimeError(f"Whop answered {problem.code} on {path.split('/')[1]}: {problem.read(300).decode(errors='replace')}") from None
+        raise RuntimeError(f"Whop answered {problem.code} on {path.split('/')[1].split('?')[0]}: {problem.read(300).decode(errors='replace')}") from None
 
 
 def whop_file(path):
@@ -228,6 +229,14 @@ def whop_post(title, text, files):
     whop("/forum_posts", body)
 
 
+def whop_picture():
+    """Put the HC Results picture on the account that posts to Whop. Names that account, so nobody else's picture can change."""
+    who = whop(f"/users/{WHOP_POSTER}?account_id={WHOP_ACCOUNT}")
+    if who.get("username") != WHOP_POSTER:
+        raise RuntimeError("That isn't the posting account, so nothing was changed")
+    whop(f"/users/{who['id']}?account_id={WHOP_ACCOUNT}", {"profile_picture": whop_file(HERE / "discord" / "hc_results_pfp.png")}, "PATCH")
+
+
 def waiting(sent, graded, today):
     """The posts still to make, as (kind, day). Only the last few days, so turning something on doesn't post old ones."""
     test = "test:" if os.environ.get("DISCORD_TEST") else ""
@@ -251,6 +260,10 @@ def waiting(sent, graded, today):
 def main():
     with open(HERE / "weather_log.csv", newline="", encoding="utf-8") as f:
         _, book, graded = dp.finished(csv.DictReader(f))
+    if "--whop-picture" in sys.argv:
+        whop_picture()
+        print("Whop took the HC Results picture")
+        return
     for flag in ("--make", "--week"):
         if flag in sys.argv:
             day, out = sys.argv[sys.argv.index(flag) + 1:][:2]
