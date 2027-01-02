@@ -1,6 +1,6 @@
 # High Caller: my private report
 
-Updated Saturday, Jan 02 at 12:31 AM Eastern
+Updated Saturday, Jan 02 at 01:02 AM Eastern
 
 ## Wins and losses
 
@@ -43,22 +43,22 @@ Every hour we guess each city's high without showing it, then grade it once the 
 | City | Hours learned | Days graded | Usual miss | Average fix |
 |---|---|---|---|---|
 | Atlanta | 20 | 14 | 1.3° | +0.3° |
-| Austin | 19 | 13 | 1.3° | +0.0° |
+| Austin | 19 | 14 | 1.3° | +0.1° |
 | Boston | 19 | 14 | 1.4° | +0.6° |
-| Chicago | 18 | 12 | 1.1° | +0.4° |
-| Dallas | 19 | 13 | 1.1° | +0.0° |
+| Chicago | 18 | 13 | 1.0° | +0.4° |
+| Dallas | 19 | 14 | 1.2° | +0.1° |
 | Denver | 17 | 13 | 1.6° | +0.3° |
-| Houston | 19 | 12 | 0.9° | -0.1° |
+| Houston | 19 | 13 | 1.0° | +0.0° |
 | Las Vegas | 17 | 12 | 1.0° | -0.2° |
 | Los Angeles | 17 | 12 | 1.3° | +0.1° |
 | Miami | 20 | 13 | 1.3° | +0.0° |
-| Minneapolis | 19 | 13 | 2.1° | +0.7° |
-| New Orleans | 19 | 12 | 1.2° | +0.4° |
+| Minneapolis | 19 | 14 | 2.1° | +0.5° |
+| New Orleans | 19 | 13 | 1.2° | +0.4° |
 | New York | 19 | 14 | 1.1° | +0.4° |
-| Oklahoma City | 19 | 13 | 1.3° | +0.3° |
+| Oklahoma City | 19 | 14 | 1.3° | +0.4° |
 | Philadelphia | 20 | 14 | 0.9° | +0.4° |
 | Phoenix | 18 | 13 | 0.8° | +0.2° |
-| San Antonio | 19 | 13 | 1.7° | +0.8° |
+| San Antonio | 19 | 14 | 2.1° | +1.0° |
 | San Francisco | 17 | 12 | 1.6° | -0.0° |
 | Seattle | 17 | 13 | 1.3° | +0.7° |
 | Washington DC | 19 | 14 | 1.2° | +0.6° |
@@ -70,9 +70,9 @@ How many bets were ahead at each hour, in each city's own time. Nothing is final
 | Hour | Main bets ahead | Practice bets ahead |
 |---|---|---|
 | 8 PM (night before) | - | 19 of 19 |
-| 9 PM (night before) | - | 15 of 15 |
-| 10 PM (night before) | - | 13 of 13 |
-| 11 PM (night before) | - | 6 of 6 |
+| 9 PM (night before) | - | 19 of 19 |
+| 10 PM (night before) | - | 15 of 15 |
+| 11 PM (night before) | - | 13 of 13 |
 
 ## Best time to bet
 
