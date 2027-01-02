@@ -3950,6 +3950,7 @@ date,city,hour,guess,so_far
 2027-01-01,Las Vegas,12,61.5,59.0
 2027-01-01,Las Vegas,13,62.0,61.0
 2027-01-01,Las Vegas,14,61.4,61.0
+2027-01-01,Las Vegas,15,61.0,61.0
 2027-01-01,Los Angeles,0,63.9,61.0
 2027-01-01,Los Angeles,1,63.4,63.0
 2027-01-01,Los Angeles,2,64.0,64.0
@@ -4093,7 +4094,7 @@ date,city,hour,guess,so_far
 2027-01-01,San Francisco,10,52.6,52.0
 2027-01-01,San Francisco,11,52.9,52.0
 2027-01-01,San Francisco,13,52.5,52.0
-2027-01-01,San Francisco,14,53,53
+2027-01-01,San Francisco,14,53.0,53.0
 2027-01-01,Seattle,1,45.2,41.0
 2027-01-01,Seattle,2,45.3,41.0
 2027-01-01,Seattle,3,45.6,41.0
